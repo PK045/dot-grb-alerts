@@ -1,0 +1,56 @@
+# DOT GRB Alerts
+
+A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.gov/), checked against the night sky of the **3.6 m Devasthal Optical Telescope (DOT)**, ARIES, Nainital (29.36° N, 79.68° E, 2424 m).
+
+**Live site:** https://pk045.github.io/dot-grb-alerts/
+
+## What it shows
+
+**Home page**
+- **Devasthal right now:** sky phase (day, twilight or night), local and sidereal time, and when dark time starts or ends.
+- **Tonight at Devasthal:** a night bar from sunset to sunrise, civil, nautical and astronomical twilight times, dark and Moon-free hours, and the Moon's phase, rise and set.
+- **Sky map:** the whole sky with the region DOT can reach (Sun below −18°, target above 30°). Every trigger is plotted, and a slider moves through the night.
+- **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can filter the list and scroll through it.
+
+**Trigger pages** (click any trigger)
+- The best position, error radius, trigger time and detecting missions, plus quick links to Aladin Lite, Legacy Survey, Pan-STARRS1, SIMBAD, NED and GCN.
+- **Which DOT instrument?** For the current error circle, each instrument (4K×4K Imager, ADFOSC, TANSPEC, TIRCAM2) is rated as one pointing, tight fit, mosaic, too large, or needs an optical ID.
+- **Visibility from DOT:**
+  - altitude and airmass through the night, with the 30° limit and the 86° zenith limit;
+  - a Moon-distance strip;
+  - transit, current altitude, highest point while dark and closest Moon.
+- **Sky view:**
+  - *Sky context* shows the error region against the sky DOT can reach, on any night you pick. It is useful for large Fermi/GBM circles.
+  - *Survey images* shows DSS, Pan-STARRS, Legacy Survey and 2MASS through Aladin Lite.
+- **Position history:** every notice and refinement, with how much sharper each position became.
+- **GCN Circulars:** Circulars that quote the trigger or its GRB/EP name, with the full text. Tags mark counterparts, redshifts, upper limits, X-ray and radio results, and the facilities involved.
+
+All sky calculations on the page run in your browser. The trigger night's numbers come from the observer (astropy/astroplan), and the browser's figures agree with them to about a minute.
+
+## How it updates
+
+This repository is written by a GCN Kafka listener running at ARIES. On each new trigger, refined position or matching Circular it updates the files in `data/` and `images/`, commits them and pushes. GitHub Pages republishes within a minute or two. Nobody edits this repository by hand: changes to the pages are made in the observer's source and copied here.
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `index.html`, `event.html` | The two pages (plain HTML, CSS and JavaScript, no build step) |
+| `assets/` | `common.js` (Sun and Moon positions, twilight, projections), `list.js` (home page), `event.js` (trigger page), `style.css` |
+| `data/events.json` | Summary of every trigger: position, status, windows, Circular count |
+| `data/events/<id>.json` | Full record of one trigger: positions, detections, visibility curves, Circulars |
+| `images/<id>/` | The visibility plot and finder chart sent with the alert |
+
+The JSON files are public and can be used directly, e.g. `data/events.json`.
+
+## Notes
+
+- The DOT window needs the Sun below −18° and the target at least 30° above the horizon. The 86° zenith limit is shown as a warning, not a rule.
+- Instrument fields of view and the triage rules are approximate planning aids. Check the instrument pages before observing.
+- Positions and Circulars come from GCN as published. Always check the original Circular before acting on it.
+
+## Credits
+
+- Alert data: [NASA GCN](https://gcn.nasa.gov/) notices (Fermi, Swift, SVOM, Einstein Probe, INTEGRAL) and GCN Circulars.
+- Sky images: [Aladin Lite](https://aladin.cds.unistra.fr/) (CDS), DSS, Pan-STARRS, DESI Legacy Surveys, 2MASS.
+- Yash's [DOT Transient Monitor](https://github.com/Yashandyash30/dot-transient-monitor) (MIT licence) inspired the instrument triage, the zenith limit, the Moon-distance panel, the quick links and the Circular tags.
