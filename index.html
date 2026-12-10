@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DOT GRB Alerts · Devasthal</title>
+  <meta name="description" content="Gamma-ray burst triggers from NASA GCN, checked for visibility from the 3.6 m Devasthal Optical Telescope.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><defs><linearGradient id="brand-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2c36"/><stop offset="1" stop-color="#0e0f13"/></linearGradient><linearGradient id="brand-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7af0cf"/><stop offset=".5" stop-color="#6fd6f2"/><stop offset="1" stop-color="#b197fc"/></linearGradient></defs><rect x=".5" y=".5" width="33" height="33" rx="9.5" fill="url(#brand-bg)" stroke="rgba(255,255,255,.14)"/><circle cx="17" cy="17" r="4.2" fill="url(#brand-fg)"/><g stroke="url(#brand-fg)" stroke-width="1.8" stroke-linecap="round"><path d="M17 5.5v4M17 24.5v4M5.5 17h4M24.5 17h4M9 9l2.6 2.6M22.4 22.4L25 25M25 9l-2.6 2.6M11.6 22.4L9 25"/></g></svg>
+        <span>DOT GRB Alerts<small>3.6 m Devasthal Optical Telescope · ARIES</small></span>
+      </a>
+      <nav>
+        <a href="#list" class="active" id="nav-list">Triggers</a>
+        <a href="#sky" class="hide-sm">Sky map</a>
+        <a href="#about">About</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <div class="eyebrow">Live from NASA GCN</div>
+        <h1>Gamma-ray bursts, as seen from Devasthal</h1>
+        <p class="lede">Every GRB trigger the observer receives is checked against DOT's night sky: astronomical darkness and at least <span id="min-alt">30</span>° altitude. Positions sharpen and GCN Circulars are added here as they arrive.</p>
+      </div>
+      <div class="card sky-now" id="sky-now" aria-live="polite">
+        <div class="eyebrow">Devasthal right now</div>
+        <div class="state"><span class="sun-dot" id="sun-dot"></span><div><strong id="sky-label">—</strong><div class="muted" id="sky-sub">Sun —</div></div></div>
+        <dl>
+          <div><dt>Local time</dt><dd id="ist-clock">—</dd></div>
+          <div><dt>Sidereal time</dt><dd id="lst-clock">—</dd></div>
+          <div><dt id="dark-label">Dark time</dt><dd id="dark-when">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card tonight" id="tonight">
+      <header><h2>Tonight at Devasthal</h2><span class="hint" id="tonight-date">—</span></header>
+      <div class="body">
+        <div class="night-wrap" id="night-wrap"><svg class="night-bar" id="night-bar" viewBox="0 0 1000 118" role="img" aria-label="Day, twilight and night at Devasthal from noon to noon"></svg></div>
+        <div class="legend night-legend">
+          <span><i style="background:#f5c76c"></i>Day</span>
+          <span><i style="background:#e8895c"></i>Civil twilight (Sun 0° to −6°)</span>
+          <span><i style="background:#6f57aa"></i>Nautical (−6° to −12°)</span>
+          <span><i style="background:#372d6c"></i>Astronomical (−12° to −18°)</span>
+          <span><i style="background:#12122a;box-shadow:inset 0 0 0 1px var(--line)"></i>Dark (below −18°)</span>
+          <span><i style="background:var(--moon)"></i>Moon above the horizon</span>
+        </div>
+        <div class="night-grid">
+          <table class="twilight-table" id="twilight-table" aria-label="Twilight times in IST"></table>
+          <dl class="night-facts" id="night-facts"></dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats">
+      <div class="card stat"><div class="value" id="stat-total">—</div><div class="label">Triggers recorded</div></div>
+      <div class="card stat"><div class="value" id="stat-obs">—</div><div class="label">Observable from DOT</div></div>
+      <div class="card stat"><div class="value" id="stat-circ">—</div><div class="label">GCN Circulars matched</div></div>
+      <div class="card stat"><div class="value" id="stat-last">—</div><div class="label">Since the latest trigger</div></div>
+    </section>
+
+    <section class="card" style="margin-bottom:18px">
+      <header><h2>Open and upcoming DOT windows</h2><span class="hint">Updates every minute</span></header>
+      <div class="body"><div class="upcoming-list" id="upcoming"></div></div>
+    </section>
+
+    <section class="card" id="sky" style="margin-bottom:18px">
+      <header><h2>Sky map</h2><span class="hint">Equatorial, Hammer–Aitoff · RA increases to the left</span></header>
+      <div class="body">
+        <div class="skymap-wrap layered" id="skymap-wrap"><canvas id="skymap-canvas" aria-hidden="true"></canvas><svg class="skymap" id="skymap" viewBox="0 0 920 470" role="img" aria-label="All-sky map of GRB triggers"></svg></div>
+        <div class="time-control">
+          <label for="map-time">DOT sky at</label>
+          <input type="range" id="map-time" aria-label="Time of night for the DOT-reachable sky">
+          <output id="map-time-label">—</output>
+          <button class="btn small" id="map-now" type="button">Now</button>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>Observable</span>
+          <span><i style="background:var(--teal)"></i>Upcoming night</span>
+          <span><i style="background:var(--blue)"></i>Next night</span>
+          <span><i style="background:var(--amber)"></i>Not observable</span>
+          <span><i style="background:var(--red)"></i>Below DOT limit</span>
+          <span><i class="swatch reach"></i>DOT can point here (above <span class="min-alt">30</span>°)</span>
+          <span><i style="background:var(--amber);border-radius:0;height:2px;vertical-align:3px"></i><span class="min-alt">30</span>° altitude</span>
+          <span><i style="background:var(--moon);border-radius:0;height:2px;vertical-align:3px"></i>Galactic plane</span>
+          <span><i class="swatch moon-mark"></i>Moon</span>
+          <span>Hatched: never above <span class="min-alt">30</span>° from Devasthal</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="list">
+      <header class="list-head">
+        <span class="title"><h2>All triggers</h2><span class="count" id="list-count">—</span></span>
+        <span class="hint" id="list-summary"></span>
+      </header>
+      <div class="filters">
+        <label class="search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="q" type="search" placeholder="Search name, trigger ID, GRB 261209A…" aria-label="Search triggers"></label>
+        <div class="group" id="status-filter" role="group" aria-label="Status">
+          <button class="chip" aria-pressed="true" data-status="all">All</button>
+          <button class="chip" aria-pressed="false" data-status="observable">Observable</button>
+          <button class="chip" aria-pressed="false" data-status="not">Not observable</button>
+          <button class="chip" aria-pressed="false" data-status="circ">With Circulars</button>
+        </div>
+        <select id="mission" aria-label="Mission"><option value="">All missions</option></select>
+      </div>
+      <div class="table-window" id="table-window">
+        <table class="events">
+          <thead><tr>
+            <th data-sort="name">Event</th>
+            <th data-sort="status">DOT status</th>
+            <th data-sort="trigger_time" class="sorted-desc">Trigger (IST)</th>
+            <th data-sort="instrument" class="col-inst">Mission</th>
+            <th data-sort="radius_arcsec">Error</th>
+            <th class="col-pos">Position (J2000)</th>
+            <th data-sort="circulars">Circulars</th>
+            <th data-sort="updated" class="col-upd">Updated</th>
+          </tr></thead>
+          <tbody id="rows"><tr><td colspan="8"><div class="notice-box">Loading triggers…</div></td></tr></tbody>
+        </table>
+      </div>
+      <div class="table-foot" id="table-foot"></div>
+    </section>
+
+    <section class="card" id="about" style="margin-top:18px">
+      <header><h2>About this dashboard</h2></header>
+      <div class="body muted">
+        <p style="margin-top:0">The observer listens to NASA GCN Kafka notices from Fermi, Swift, SVOM, INTEGRAL and Einstein Probe. After a 15-minute refinement period it classifies the best position for the 3.6 m Devasthal Optical Telescope (29.36° N, 79.68° E, 2424 m): a window needs the Sun below −18° and the target at least <span class="min-alt">30</span>° above the horizon, in the current or next night.</p>
+        <p>Fermi, SVOM and Einstein Probe events keep collecting sharper positions for 72 hours from trigger. GCN Circulars are attached only when they quote the trigger ID (or a mission alias), or carry the GRB name learned from such a Circular.</p>
+        <p style="margin-bottom:0">Sky images: <a href="https://aladin.cds.unistra.fr/" target="_blank" rel="noopener">Aladin Lite</a> (CDS), DSS, Pan-STARRS and DESI Legacy Surveys. Alert data: <a href="https://gcn.nasa.gov/" target="_blank" rel="noopener">NASA GCN</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site"><div class="wrap"><span>DOT GRB Alerts · ARIES Nainital</span><span id="updated"></span></div></footer>
+
+  <script src="assets/common.js"></script>
+  <script src="assets/list.js"></script>
+</body>
+</html>
