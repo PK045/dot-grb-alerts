@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Trigger · DOT GRB Alerts</title>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DOT GRB Alerts">
+  <meta property="og:title" content="DOT GRB Alerts · trigger">
+  <meta property="og:description" content="Gamma-ray burst triggers from NASA GCN, checked live for the 3.6 m Devasthal Optical Telescope (ARIES).">
+  <meta property="og:image" content="https://pk045.github.io/dot-grb-alerts/assets/og-home.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0c0d11">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <script>try{var t=localStorage.getItem("dot-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
   <link rel="stylesheet" href="assets/style.css">
@@ -18,6 +26,7 @@
       <nav>
         <a href="./">Triggers</a>
         <a href="./#sky" class="hide-sm">Sky map</a>
+        <a href="stats.html" class="hide-sm">Stats</a>
         <a href="./#about">About</a>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme">
           <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
@@ -29,7 +38,11 @@
 
   <main class="wrap" id="main">
     <div class="crumbs"><a href="./">← All triggers</a></div>
-    <div class="notice-box" id="loading">Loading trigger…</div>
+    <div id="loading" aria-label="Loading trigger" class="skeleton-page">
+      <div class="sk" style="width:18%;height:12px"></div><div class="sk" style="width:42%;height:38px;margin:10px 0 12px"></div><div class="sk" style="width:60%;height:14px"></div>
+      <div class="sk-cards"><div class="sk-card"></div><div class="sk-card"></div><div class="sk-card"></div><div class="sk-card"></div></div>
+      <div class="sk-card tall"></div>
+    </div>
     <div id="content" hidden>
       <section class="ev-head">
         <div>
@@ -63,9 +76,30 @@
         </div>
       </section>
 
+      <section class="card" id="cp-card" hidden>
+        <header><h2>Counterpart and brightness</h2><span class="hint" id="cp-hint"></span></header>
+        <div class="body cp-body">
+          <div class="cp-list" id="cp-list"></div>
+          <div class="cp-right">
+            <div id="cp-lc">
+              <div class="lc-wrap"><svg class="lightcurve" id="cp-svg" viewBox="0 0 560 250" role="img" aria-label="Reported magnitudes against time since the trigger, with the fitted fade"></svg></div>
+              <div class="legend lc-legend" id="cp-lc-legend"></div>
+            </div>
+            <div class="cp-advice" id="cp-advice"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="card" id="triage-card">
         <header><h2>Which DOT instrument?</h2><span class="hint" id="triage-hint"></span></header>
         <div class="body"><div class="triage" id="triage"></div></div>
+      </section>
+
+      <section class="card" id="nights-card">
+        <header><h2>Next 14 nights</h2><span class="hint" id="nights-hint"></span></header>
+        <div class="body"><div class="nights" id="nights"></div>
+          <div class="legend nights-legend"><span><i class="ns good"></i>2 h or more in the dark</span><span><i class="ns part"></i>Shorter window, or Moon within 30°</span><span><i class="ns none"></i>Not reachable</span><span>Bar: hours above the limit · ◐ Moon phase, and its distance when up</span></div>
+        </div>
       </section>
 
       <div class="two">

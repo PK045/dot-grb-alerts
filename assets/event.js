@@ -37,10 +37,18 @@ function nightTimeMs(dateStr, hhmm) {
   return Date.parse(`${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
 }
 
-function bestPosition() { return record.best || {}; }
+const COUNTERPART_LABEL = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
+
+/* The position everything on the page uses: a counterpart reported in a Circular when
+   there is one, else the best notice position. */
+function bestPosition() {
+  const c = record.counterpart;
+  if (c) return { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec, instrument: `${COUNTERPART_LABEL[c.kind]} (GCN ${c.circular})`, counterpart: c };
+  return record.best || {};
+}
 
 function isBest(entry) {
-  const best = bestPosition();
+  const best = record.best || {};
   return entry.ra === best.ra && entry.dec === best.dec && entry.radius_arcsec === best.radius_arcsec && entry.instrument === best.instrument;
 }
 
@@ -51,7 +59,7 @@ function renderHead() {
   document.getElementById("ev-eyebrow").textContent = record.event_name ? record.name : "GRB trigger";
   document.getElementById("ev-title").textContent = title;
   const meta = [
-    `<span>${esc(record.instrument)}</span>`,
+    `<span>${missionBadge(record.instrument)} ${esc(record.instrument)}</span>`,
     `<span>Trigger <code>${esc(record.trigger_id)}</code></span>`,
     `<span>${fmtUTC(record.trigger_time)}</span>`,
     `<span class="muted">${fmtAgo(record.trigger_time)}</span>`,
@@ -100,7 +108,9 @@ function renderFacts() {
 function renderTriage() {
   const best = bestPosition();
   if (best.ra === null || best.ra === undefined) { document.getElementById("triage-card").hidden = true; return; }
-  document.getElementById("triage-hint").textContent = best.radius_arcsec
+  document.getElementById("triage-hint").textContent = best.counterpart
+    ? `For the ${COUNTERPART_LABEL[best.counterpart.kind].toLowerCase()} from GCN ${best.counterpart.circular} (±${fmtRadius(best.radius_arcsec)})`
+    : best.radius_arcsec
     ? `For the ${fmtRadius(best.radius_arcsec)} ${best.instrument || ""} error circle`.replace(/\s+error/, " error")
     : "Position without a quoted error radius";
   document.getElementById("triage").innerHTML = DOT_INSTRUMENTS.map((inst) => {
@@ -392,6 +402,16 @@ async function renderAladin() {
       points.addSources([A.source(entry.ra, entry.dec, { name: entry.instrument })]);
     }
   }
+  const cpColor = "#ff6fae";
+  const cps = record.counterparts || [];
+  if (cps.length) {
+    const marks = A.catalog({ name: "Counterparts from Circulars", sourceSize: 18, color: cpColor, shape: "circle" });
+    aladin.addCatalog(marks);
+    for (const c of cps) {
+      if (c.radius_arcsec >= 3) overlay.add(A.circle(c.ra, c.dec, c.radius_arcsec / 3600, { color: cpColor, lineWidth: 2 }));
+      marks.addSources([A.source(c.ra, c.dec, { name: `${COUNTERPART_LABEL[c.kind]} · GCN ${c.circular}` })]);
+    }
+  }
   survey.addEventListener("change", () => {
     const current = aladin.getFov()[0];
     try { aladin.setImageSurvey(survey.value); } catch { aladin.setBaseImageLayer(survey.value); }
@@ -404,7 +424,8 @@ async function renderAladin() {
   aladin.addOverlay(sky.fieldOverlay);
   sky.holdFov = (value) => { touched = false; holdFov(value); };
   document.getElementById("aladin-legend").innerHTML =
-    `<span><i style="background:${colors.best}"></i>Best position (${esc(fmtRadius(best.radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Earlier positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`;
+    `<span><i style="background:${colors.best}"></i>Best notice position (${esc(fmtRadius((record.best || {}).radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Earlier positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`
+    + (cps.length ? `<span><i style="background:${cpColor}"></i>From Circulars</span>` : "");
   drawField(false);
 }
 
@@ -829,7 +850,17 @@ function setupCopyLink() {
   const button = document.getElementById("copy-link");
   button.addEventListener("click", async () => {
     setUrlParams(urlPending); urlPending = {};
-    const url = location.href.replace(/#.*$/, "");
+    // Prefer the share page: chat apps show its preview card, then it forwards here.
+    let url = location.href.replace(/#.*$/, "");
+    const share = new URL(`t/${encodeURIComponent(record.id)}.html`, location.href);
+    try {
+      if ((await fetch(share, { method: "HEAD", cache: "no-store" })).ok) {
+        const params = new URLSearchParams(location.search);
+        params.delete("id");
+        share.search = params.toString();
+        url = share.href;
+      }
+    } catch { /* keep the page address */ }
     try { await navigator.clipboard.writeText(url); } catch { window.prompt("Copy this link", url); return; }
     const label = button.querySelector("span");
     label.textContent = "Copied"; button.classList.add("done");
@@ -979,7 +1010,11 @@ async function main() {
       const canonical = (index.aliases || {})[id];
       if (canonical) { location.replace(`event.html?id=${encodeURIComponent(canonical)}`); return; }
     } catch { /* fall through */ }
-    document.getElementById("loading").innerHTML = `Trigger <code>${esc(id)}</code> was not found. <a href="./">Back to all triggers</a>`;
+    const box = document.getElementById("loading");
+    box.className = "card empty-state";
+    box.innerHTML = `<div class="empty-icon" aria-hidden="true">✦</div><h2>No trigger called <code>${esc(id || "(empty)")}</code></h2>
+      <p class="muted">It may be from before this dashboard started, or the link is cut short. Search the trigger list by GRB name, trigger number or date.</p>
+      <form class="empty-search" action="./" method="get"><input type="search" name="q" value="${esc(id.replace(/^GRB_/, "").slice(0, 6))}" aria-label="Search triggers"><button class="btn" type="submit">Search triggers</button></form>`;
     return;
   }
   try { minAlt = (await fetchJSON("data/events.json")).min_alt || 30; } catch { /* default */ }
@@ -989,6 +1024,9 @@ async function main() {
   renderHead();
   renderFacts();
   renderTriage();
+  computeNights();
+  renderNights();
+  renderCounterpart();
   renderBurstTimeline();
   renderChart();
   renderTimeline();
@@ -1013,3 +1051,175 @@ window.addEventListener("themechange", () => {
   ctx.colors = skyColors();
   drawContextAt(new Date(ctx.slider.value()));
 });
+
+
+/* ---------------- next 14 nights ---------------- */
+let nights = [];
+function computeNights() {
+  const best = bestPosition();
+  nights = [];
+  if (best.ra === null || best.ra === undefined) return;
+  const tonight = istDateString(currentNight().start + 6 * 3600000);
+  for (let i = 0; i < 14; i++) {
+    const date = shiftDateString(tonight, i);
+    const report = nightOfDate(date);
+    const dusk = report.twilight.astronomical.evening, dawn = report.twilight.astronomical.morning;
+    if (!dusk || !dawn) { nights.push({ date, minutes: 0, windows: [] }); continue; }
+    const track = darkTrack(best.ra, best.dec, dusk.getTime(), dawn.getTime(), minAlt);
+    const when = track.windows.length ? track.best : null;
+    const moon = moonIllumination(new Date(when ? when.t : (dusk.getTime() + dawn.getTime()) / 2));
+    nights.push({ date, dusk: dusk.getTime(), dawn: dawn.getTime(), ...track, moonFraction: moon.fraction, moonName: moon.name, when });
+  }
+}
+
+/* Expected brightness at a time, from the fade fitted to the Circular photometry. */
+function expectedMag(fit, ms) {
+  if (!fit) return null;
+  return fit.at((ms - Date.parse(record.trigger_time)) / 1000);
+}
+
+function renderNights() {
+  const card = document.getElementById("nights-card");
+  if (!nights.length) { card.hidden = true; return; }
+  const fit = record.counterpart ? fitDecay(record.photometry) : null;
+  const maxMin = Math.max(240, ...nights.map((n) => n.minutes));
+  const good = nights.filter((n) => n.minutes >= 60);
+  document.getElementById("nights-hint").textContent = good.length
+    ? `${good.length} of 14 nights with at least an hour above ${minAlt}° in the dark · click a night for its sky view`
+    : `Not above ${minAlt}° in the dark for an hour on any of the next 14 nights`;
+  document.getElementById("nights").innerHTML = nights.map((n, i) => {
+    const d = new Date(`${n.date}T12:00:00+05:30`);
+    const day = d.toLocaleDateString("en-GB", { weekday: "short", timeZone: IST });
+    const hours = n.minutes / 60;
+    const moonClose = n.when && n.moonUp && n.moonSep < 30;
+    const cls = n.minutes >= 120 && !moonClose ? "good" : n.minutes >= 10 ? "part" : "none";
+    const mag = n.when ? expectedMag(fit, n.when.t) : null;
+    const tip = n.minutes
+      ? `${n.windows.map(([a, b]) => `${fmtIST(new Date(a).toISOString(), "time")}–${fmtIST(new Date(b).toISOString(), "time")}`).join(", ")} IST · highest ${n.when.alt.toFixed(0)}° at ${fmtIST(new Date(n.when.t).toISOString(), "time")}`
+        + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ≈ ${mag.toFixed(1)} mag` : "")
+      : `Not above ${minAlt}° in astronomical darkness`;
+    return `<button type="button" class="night-cell ${cls}" data-date="${n.date}" title="${esc(tip)}">
+      <span class="nc-day">${i === 0 ? "Tonight" : esc(day)}</span><span class="nc-date">${esc(n.date.slice(8))}</span>
+      <span class="nc-bar"><i style="height:${Math.round((n.minutes / maxMin) * 100)}%"></i></span>
+      <span class="nc-hours">${hours >= 0.1 ? `${hours.toFixed(1)} h` : "—"}</span>
+      <span class="nc-moon${moonClose ? " close" : ""}"><span class="moon-dot" style="--lit:${Math.round(n.moonFraction * 100)}%"></span>${n.moonUp && n.when ? `${n.moonSep.toFixed(0)}°` : `${Math.round(n.moonFraction * 100)}%`}</span>
+      ${mag ? `<span class="nc-mag">≈${mag.toFixed(1)}</span>` : ""}</button>`;
+  }).join("");
+  for (const cell of document.querySelectorAll(".night-cell")) {
+    cell.addEventListener("click", () => {
+      showSkyTab("context", true);
+      loadNight(cell.dataset.date);
+      document.getElementById("pane-context").closest(".card").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+}
+
+/* ---------------- counterpart, light curve, exposure ---------------- */
+const BAND_CLASS = (band) => /^(u|U|B|g|VT_B)$/.test(band) ? "b-blue" : /^(i|I|z|y)$/.test(band) ? "b-ir" : /^(J|H|K)$/.test(band) ? "b-nir" : "b-red";
+
+function renderCounterpart() {
+  const card = document.getElementById("cp-card");
+  const list = record.counterparts || [];
+  if (!list.length) { card.hidden = true; return; }
+  card.hidden = false;
+  const main = record.counterpart;
+  document.getElementById("cp-hint").textContent = main
+    ? `${COUNTERPART_LABEL[main.kind]} reported in GCN ${main.circular}${main.confirmations > 1 ? `, repeated in ${main.confirmations - 1} more` : ""} · the page now uses this position`
+    : "Candidates reported in Circulars; none confirmed yet, so the page keeps the notice position";
+  document.getElementById("cp-list").innerHTML = list.map((c, i) => `
+    <div class="cp-item ${c === main || (main && c.circular === main.circular && c.ra === main.ra) ? "main" : ""}">
+      <div class="cp-row1"><span class="tag kind-${c.kind}">${esc(COUNTERPART_LABEL[c.kind])}</span>${c.candidate ? `<span class="tag">Candidate</span>` : ""}
+        ${c.label ? `<span class="muted">${esc(c.label)}</span>` : ""}</div>
+      <div class="cp-coords"><span class="mono">${fmtRA(c.ra)} ${fmtDec(c.dec)}</span>
+        <button class="icon-btn copy" data-cp="${i}" title="Copy coordinates" aria-label="Copy coordinates"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></button></div>
+      <div class="cp-meta">± ${esc(fmtRadius(c.radius_arcsec))} · ${c.circulars.map((id) => `<a href="#circ-${id}" data-circ="${id}">GCN ${id}</a>`).join(", ")}</div>
+    </div>`).join("");
+  for (const button of document.querySelectorAll("#cp-list [data-cp]")) {
+    const c = list[Number(button.dataset.cp)];
+    button.addEventListener("click", () => copyText(`${fmtRA(c.ra)} ${fmtDec(c.dec)}`, button));
+  }
+  for (const link of document.querySelectorAll("#cp-list [data-circ]")) {
+    link.addEventListener("click", () => { const d = document.getElementById(`circ-${link.dataset.circ}`); if (d) d.open = true; });
+  }
+  renderLightCurve(main);
+}
+
+function renderLightCurve(main) {
+  const box = document.getElementById("cp-lc");
+  const rows = (record.photometry || []);
+  const advice = document.getElementById("cp-advice");
+  if (!main || !rows.length) {
+    box.hidden = true;
+    advice.innerHTML = main ? `<p class="muted">No magnitudes for this source in the Circulars yet, so no brightness estimate.</p>` : "";
+    return;
+  }
+  box.hidden = false;
+  const fit = fitDecay(rows);
+  const t0 = Date.parse(record.trigger_time);
+  const next = nights.find((n) => n.when && Date.now() < n.windows[n.windows.length - 1][1]);
+  const targetT = next ? (Math.max(next.when.t, Date.now()) - t0) / 1000 : null;
+  const W = 560, H = 250, L = 46, R = 14, T = 14, B = 34;
+  const tMin = Math.min(...rows.map((p) => p.t)) / 2;
+  const tMax = Math.max(...rows.map((p) => p.t), targetT || 0) * 1.6;
+  const mags = rows.map((p) => p.mag);
+  const predicted = fit && targetT ? fit.at(targetT) : null;
+  if (predicted) mags.push(predicted);
+  let mTop = Math.floor(Math.min(...mags) - 0.5), mBot = Math.ceil(Math.max(...mags) + 0.5);
+  const X = (t) => L + (Math.log10(t) - Math.log10(tMin)) / (Math.log10(tMax) - Math.log10(tMin)) * (W - L - R);
+  const Y = (m) => T + (m - mTop) / (mBot - mTop) * (H - T - B);
+  const parts = [];
+  for (let m = mTop; m <= mBot; m += (mBot - mTop > 8 ? 2 : 1)) parts.push(`<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(m)}" y2="${Y(m)}"/><text class="axis" x="${L - 6}" y="${Y(m) + 4}" text-anchor="end">${m}</text>`);
+  for (const [sec, label] of [[60, "1 min"], [600, "10 min"], [3600, "1 h"], [36000, "10 h"], [86400, "1 d"], [864000, "10 d"], [8640000, "100 d"]]) {
+    if (sec < tMin || sec > tMax) continue;
+    parts.push(`<line class="grid" x1="${X(sec)}" x2="${X(sec)}" y1="${T}" y2="${H - B}"/><text class="axis" x="${X(sec)}" y="${H - B + 16}" text-anchor="middle">${label}</text>`);
+  }
+  if (next) {
+    for (const [a, b] of next.windows) {
+      const xa = X(Math.max(tMin, (a - t0) / 1000)), xb = X(Math.max(tMin, (b - t0) / 1000));
+      parts.push(`<rect class="lc-window" x="${xa}" y="${T}" width="${Math.max(2, xb - xa)}" height="${H - T - B}"/>`);
+    }
+    parts.push(`<text class="lc-window-label" x="${X((next.windows[0][0] - t0) / 1000) + 4}" y="${T + 12}">DOT ${next === nights[0] ? "tonight" : esc(next.date.slice(5))}</text>`);
+  }
+  if (fit) {
+    const ts = [tMin, tMax].map((t) => [X(t), Y(fit.at(t))]);
+    parts.push(`<line class="lc-fit${fit.assumed ? " assumed" : ""}" x1="${ts[0][0]}" y1="${ts[0][1]}" x2="${ts[1][0]}" y2="${ts[1][1]}"/>`);
+  }
+  for (const p of rows) {
+    const x = X(p.t), y = Y(p.mag), tip = `${p.band} ${p.upper ? ">" : "="} ${p.mag.toFixed(2)}${p.err ? ` ± ${p.err}` : ""} at T+${fmtDuration(p.t * 1000)} · GCN ${p.circular}`;
+    parts.push(p.upper
+      ? `<path class="lc-pt ul ${BAND_CLASS(p.band)}" d="M${x - 5},${y - 4} L${x + 5},${y - 4} L${x},${y + 5} Z"><title>${esc(tip)}</title></path>`
+      : `<circle class="lc-pt ${BAND_CLASS(p.band)}" cx="${x}" cy="${y}" r="4.5"><title>${esc(tip)}</title></circle>`);
+  }
+  if (predicted) {
+    const x = X(targetT), y = Y(predicted);
+    parts.push(`<path class="lc-pred" d="M${x},${y - 7} L${x + 7},${y} L${x},${y + 7} L${x - 7},${y} Z"/><text class="lc-pred-label" x="${x - 10}" y="${y - 10}" text-anchor="end">≈ ${predicted.toFixed(1)}</text>`);
+  }
+  parts.push(`<text class="axis" x="12" y="${T + (H - T - B) / 2}" transform="rotate(-90 12 ${T + (H - T - B) / 2})" text-anchor="middle">mag</text>`);
+  document.getElementById("cp-svg").innerHTML = parts.join("");
+  const bands = [...new Set(rows.map((p) => p.band))];
+  document.getElementById("cp-lc-legend").innerHTML = bands.map((b) => `<span class="${BAND_CLASS(b)}"><i></i>${esc(b)}</span>`).join("")
+    + `<span class="ul-key">▼ upper limit</span>${fit ? `<span class="fit-key${fit.assumed ? " assumed" : ""}">${fit.assumed ? "assumed fade" : "fitted fade"}</span>` : ""}`;
+
+  if (!fit || !next || !predicted) {
+    advice.innerHTML = `<p class="muted">${fit ? "No DOT window in the next 14 nights to estimate for." : "Only upper limits so far: no brightness estimate."}</p>`;
+    return;
+  }
+  const when = new Date(Math.max(next.when.t, Date.now()));
+  const alt = altitudeJ2000(main.ra, main.dec, when), airmass = airmassAt(Math.max(alt, minAlt));
+  const moon = moonPosition(when), moonUp = moonAltitude(when) > 0, sep = angularDistance(main.ra, main.dec, moon.ra, moon.dec);
+  const sky = skyBrightness(moonIllumination(when).fraction, sep, moonUp);
+  const adv = exposureAdvice(predicted, sky, airmass);
+  const fitText = fit.assumed
+    ? `one detection, assuming the usual fade F ∝ t<sup>−1</sup>`
+    : `fade α = ${fit.alpha.toFixed(2)} fitted to ${fit.n} ${esc(fit.band)} points`;
+  advice.innerHTML = `
+    <p class="cp-expect"><strong>≈ ${predicted.toFixed(1)} mag</strong> expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
+      <span class="muted">(${fitText}${fit.band !== "r-like" && !RED_BANDS.has(fit.band) ? `; ${esc(fit.band)} treated as r` : ""})</span></p>
+    ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than this fit allows: the source has probably faded faster, so treat this as a bright limit.</p>` : ""}
+    <p class="muted small-print">Sky ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
+    <div class="exp-grid">
+      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} imaging</strong><span>S/N 5 in <b>${fmtExposure(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposure(x.s10)}</b></span></div>`).join("")}
+      <div class="exp ${adv.spec.cls}"><strong>ADFOSC spectrum</strong><span><b>${esc(adv.spec.label)}</b></span><span class="muted">${esc(adv.spec.note)}</span></div>
+    </div>
+    <p class="muted small-print">Rough estimates from a simple signal-to-noise model with assumed DOT numbers (collecting area, throughput, sky). Use them to choose between "go" and "too faint", not to set exposure times.</p>`;
+}

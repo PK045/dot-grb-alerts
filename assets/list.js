@@ -258,7 +258,7 @@ function renderPlan() {
         const windows = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
         return `<tr data-id="${esc(e.id)}" tabindex="0">
           <td class="num muted">${i + 1}</td>
-          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${esc(e.instrument)} · T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}</div></td>
+          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` · <span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : ""}</div></td>
           <td><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub"><span class="verdict-chip ${verdict.t.cls}">${esc(verdict.t.cls === "large" ? "Too large to tile" : `${verdict.inst.name} · ${verdict.t.label.toLowerCase()}`)}</span></div></td>
           <td class="num"><strong>${windows}</strong><div class="ev-sub">${fmtDuration(track.minutes * 60000)} above ${state.minAlt}°</div></td>
           <td class="num">${fmtIST(new Date(track.best.t), "time")}<div class="ev-sub">${track.best.alt.toFixed(0)}° · airmass ${airmass(track.best.alt)}</div></td>
@@ -350,7 +350,7 @@ function updateMapPoints(events) {
     const [x, y] = proj.forward(event.ra, event.dec);
     const deg = (event.radius_arcsec || 0) / 3600;
     const r = Math.min(13, 4.5 + Math.sqrt(deg) * 2.2);
-    const color = STATUS_COLOR[event.status] || STATUS_COLOR.pending;
+    const color = mapState.colorBy === "mission" ? MISSION_COLOR[mission(event.instrument)] : STATUS_COLOR[event.status] || STATUS_COLOR.pending;
     return `<circle class="pt" data-id="${esc(event.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity=".6" stroke="${color}" stroke-width="1.2"/>`;
   }).join("");
 }
@@ -420,12 +420,13 @@ function renderTable() {
       const live = windowState(e.windows, now);
       const liveText = live.state === "open" || live.state === "future" ? `<div class="ev-sub">${esc(live.text)}</div>` : "";
       const sub = e.event_name ? esc(e.name) : `Trigger ${esc(e.trigger_id)}`;
-      return `<tr data-id="${esc(e.id)}" tabindex="0">
-        <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${sub}</div></td>
+      const fresh = freshness(e);
+      return `<tr data-id="${esc(e.id)}" tabindex="0"${fresh ? ` class="fresh-${fresh}"` : ""}>
+        <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}</div></td>
         <td>${statusBadge(e.status, e.windows)}${liveText}</td>
         <td class="num"><span class="nowrap">${fmtIST(e.trigger_time)}</span><div class="ev-sub">${fmtAgo(e.trigger_time, now)}</div></td>
-        <td class="col-inst">${esc(e.instrument)}${(e.detections || []).length > 1 ? `<div class="ev-sub">+${e.detections.length - 1} more</div>` : ""}</td>
-        <td class="num"><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub">${esc(e.best_instrument || "")}</div></td>
+        <td class="col-inst">${missionBadge(e.instrument)}<div class="ev-sub">${esc((e.instrument || "").split("/").pop().trim())}${(e.detections || []).length > 1 ? ` · +${e.detections.length - 1} more` : ""}</div></td>
+        <td class="num"><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub">${e.counterpart ? `<span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : esc(e.best_instrument || "")}</div></td>
         <td class="col-pos mono">${fmtRA(e.ra)}<br>${fmtDec(e.dec)}</td>
         <td><span class="count ${e.circulars ? "" : "zero"}">${e.circulars || 0}</span></td>
         <td class="col-upd ev-sub">${fmtAgo(e.updated, now)}</td>
@@ -503,6 +504,27 @@ function bindTable() {
   rows.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(ev); });
 }
 
+/* "New since your last visit": the previous visit time is kept for this browser session,
+   so reloading does not clear the highlights. */
+const lastVisit = (() => {
+  try {
+    let prev = sessionStorage.getItem("dot-prev-visit");
+    if (prev === null) {
+      prev = localStorage.getItem("dot-last-visit") || "";
+      sessionStorage.setItem("dot-prev-visit", prev);
+    }
+    localStorage.setItem("dot-last-visit", new Date().toISOString());
+    return prev ? Date.parse(prev) : null;
+  } catch { return null; }
+})();
+function freshness(e) {
+  if (!lastVisit) return "";
+  if (Date.parse(e.trigger_time) > lastVisit) return "new";
+  if (e.updated && Date.parse(e.updated) > lastVisit) return "updated";
+  return "";
+}
+const CP_SHORT = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
+
 async function main() {
   renderSkyNow();
   setInterval(renderSkyNow, 1000);
@@ -530,6 +552,7 @@ async function main() {
   if (state.mission && !missions.includes(state.mission)) state.mission = "";
   select.value = state.mission;
   renderSkyMap(state.events, minAlt);
+  bindMapColour();
   renderTable();
   bindPlan();
   renderPlan();
@@ -583,3 +606,23 @@ window.addEventListener("themechange", () => {
   mapState.colors = skyColors();
   drawMapAt(new Date(mapState.slider.value()));
 });
+
+
+/* Colour the map points by DOT status or by mission; the choice is kept in the address. */
+function bindMapColour() {
+  const seg = document.getElementById("map-colour");
+  mapState.colorBy = urlParams().get("colour") === "mission" ? "mission" : "status";
+  const apply = () => {
+    for (const b of seg.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.colour === mapState.colorBy));
+    document.getElementById("legend-status").hidden = mapState.colorBy !== "status";
+    const ml = document.getElementById("legend-mission");
+    ml.hidden = mapState.colorBy !== "mission";
+    const present = MISSIONS.filter((m) => state.events.some((e) => mission(e.instrument) === m));
+    ml.innerHTML = present.map((m) => `<span><i style="background:${MISSION_COLOR[m]}"></i>${esc(m)}</span>`).join("");
+    if (mapState.proj) updateMapPoints(state.events);
+  };
+  for (const b of seg.querySelectorAll("button")) {
+    b.addEventListener("click", () => { mapState.colorBy = b.dataset.colour; setUrlParams({ colour: mapState.colorBy === "mission" ? "mission" : "" }); apply(); });
+  }
+  apply();
+}

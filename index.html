@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DOT GRB Alerts · Devasthal</title>
   <meta name="description" content="Gamma-ray burst triggers from NASA GCN, checked for visibility from the 3.6 m Devasthal Optical Telescope.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DOT GRB Alerts">
+  <meta property="og:title" content="DOT GRB Alerts · Devasthal">
+  <meta property="og:description" content="Gamma-ray burst triggers from NASA GCN, checked live for the 3.6 m Devasthal Optical Telescope (ARIES).">
+  <meta property="og:image" content="https://pk045.github.io/dot-grb-alerts/assets/og-home.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0c0d11">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <script>try{var t=localStorage.getItem("dot-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
   <link rel="stylesheet" href="assets/style.css">
@@ -19,6 +27,7 @@
       <nav>
         <a href="#list" class="active" id="nav-list">Triggers</a>
         <a href="#sky" class="hide-sm">Sky map</a>
+        <a href="stats.html" class="hide-sm">Stats</a>
         <a href="#about">About</a>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme">
           <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
@@ -101,7 +110,8 @@
     </section>
 
     <section class="card" id="sky" style="margin-bottom:18px">
-      <header><h2>Sky map</h2><span class="hint">Equatorial, Hammer–Aitoff · RA increases to the left</span></header>
+      <header><h2>Sky map</h2><span class="hint">Equatorial, Hammer–Aitoff · RA increases to the left</span>
+        <div class="seg" id="map-colour" role="group" aria-label="Colour points by"><button type="button" data-colour="status">Status</button><button type="button" data-colour="mission">Mission</button></div></header>
       <div class="body">
         <div class="skymap-wrap layered" id="skymap-wrap"><canvas id="skymap-canvas" aria-hidden="true"></canvas><svg class="skymap" id="skymap" viewBox="0 0 920 470" role="img" aria-label="All-sky map of GRB triggers"></svg></div>
         <div class="time-control">
@@ -111,11 +121,12 @@
           <button class="btn small" id="map-now" type="button">Now</button>
         </div>
         <div class="legend">
-          <span><i style="background:var(--green)"></i>Observable</span>
+          <span class="legend-group" id="legend-status"><span><i style="background:var(--green)"></i>Observable</span>
           <span><i style="background:var(--teal)"></i>Upcoming night</span>
           <span><i style="background:var(--blue)"></i>Next night</span>
           <span><i style="background:var(--amber)"></i>Not observable</span>
-          <span><i style="background:var(--red)"></i>Below DOT limit</span>
+          <span><i style="background:var(--red)"></i>Below DOT limit</span></span>
+          <span class="legend-group" id="legend-mission" hidden></span>
           <span><i class="swatch reach"></i>DOT can point here (above <span class="min-alt">30</span>°)</span>
           <span><i style="background:var(--amber);border-radius:0;height:2px;vertical-align:3px"></i><span class="min-alt">30</span>° altitude</span>
           <span><i style="background:var(--moon);border-radius:0;height:2px;vertical-align:3px"></i>Galactic plane</span>
@@ -152,7 +163,7 @@
             <th data-sort="circulars">Circulars</th>
             <th data-sort="updated" class="col-upd">Updated</th>
           </tr></thead>
-          <tbody id="rows"><tr><td colspan="8"><div class="notice-box">Loading triggers…</div></td></tr></tbody>
+          <tbody id="rows"><tr class="skeleton-row" aria-hidden="true"><td><span class="sk" style="width:80%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:70%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:75%"></span></td><td><span class="sk" style="width:60%"></span></td><td><span class="sk" style="width:50%"></span></td><td><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:30%"></span></td><td><span class="sk" style="width:55%"></span></td></tr><tr class="skeleton-row" aria-hidden="true"><td><span class="sk" style="width:80%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:70%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:75%"></span></td><td><span class="sk" style="width:60%"></span></td><td><span class="sk" style="width:50%"></span></td><td><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:30%"></span></td><td><span class="sk" style="width:55%"></span></td></tr><tr class="skeleton-row" aria-hidden="true"><td><span class="sk" style="width:80%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:70%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:75%"></span></td><td><span class="sk" style="width:60%"></span></td><td><span class="sk" style="width:50%"></span></td><td><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:30%"></span></td><td><span class="sk" style="width:55%"></span></td></tr><tr class="skeleton-row" aria-hidden="true"><td><span class="sk" style="width:80%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:70%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:75%"></span></td><td><span class="sk" style="width:60%"></span></td><td><span class="sk" style="width:50%"></span></td><td><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:30%"></span></td><td><span class="sk" style="width:55%"></span></td></tr><tr class="skeleton-row" aria-hidden="true"><td><span class="sk" style="width:80%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:70%"></span><span class="sk thin" style="width:60%"></span></td><td><span class="sk" style="width:75%"></span></td><td><span class="sk" style="width:60%"></span></td><td><span class="sk" style="width:50%"></span></td><td><span class="sk" style="width:70%"></span></td><td><span class="sk" style="width:30%"></span></td><td><span class="sk" style="width:55%"></span></td></tr></tbody>
         </table>
       </div>
       <div class="table-foot" id="table-foot"></div>

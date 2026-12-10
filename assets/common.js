@@ -579,6 +579,11 @@ function fmtArcmin(value) { return value >= 120 ? `${(value / 60).toFixed(1)}°`
 function triageInstrument(inst, radiusArcsec) {
   if (!radiusArcsec) return { cls: "unknown", label: "Radius unquoted", note: "No error radius was reported for this position." };
   const r = radiusArcsec / 60, d = 2 * r;
+  if (radiusArcsec <= 5) {
+    return { cls: "fit", label: inst.slit ? "Point the slit" : "One pointing",
+      note: inst.slit ? `The ±${fmtRadius(radiusArcsec)} position is sharp enough to put the source on the ${fmtArcmin(inst.fov)} slit-viewer.`
+        : `A ±${fmtRadius(radiusArcsec)} point source: centre it in the ${fmtArcmin(inst.fov)} field.` };
+  }
   if (inst.slit && r > 0.5) {
     return { cls: "wait", label: "Needs optical ID", note: `Error radius ${fmtArcmin(r)} is larger than the ${fmtArcmin(inst.fov)} slit-viewer; point it once a counterpart is known.` };
   }
@@ -712,3 +717,117 @@ function applyTheme() {
   document.documentElement.dataset.activeTheme = activeTheme();
   if (button) { const next = activeTheme() === "dark" ? "light" : "dark"; button.title = `Switch to ${next} theme`; button.setAttribute("aria-label", button.title); }
 })();
+
+/* ---------------- afterglow brightness ---------------- */
+/* Bands treated as "red" (close to r) when one band alone has too few points. */
+const RED_BANDS = new Set(["r", "R", "clear", "VT_R", "L", "o", "c", "G", "w", "CR"]);
+
+/* Power-law fade m(t) = a + b·log10(t) from reported detections (photometry rows are
+   {t, mag, band, upper} or the compact [t, mag, band, upper] of events.json). Uses the
+   band with most detections spread in time, else all red bands, else the latest point
+   with the typical decay F ∝ t^-1 (b = 2.5). */
+function fitDecay(photometry) {
+  const rows = (photometry || []).map((p) => Array.isArray(p) ? { t: p[0], mag: p[1], band: p[2], upper: !!p[3] } : p);
+  const det = rows.filter((p) => !p.upper && p.t > 0);
+  if (!det.length) return null;
+  const spread = (list) => list.length >= 2 && Math.max(...list.map((p) => p.t)) / Math.min(...list.map((p) => p.t)) >= 1.5;
+  const byBand = {};
+  for (const p of det) (byBand[p.band] ||= []).push(p);
+  let group = Object.entries(byBand).filter(([, list]) => spread(list)).sort((a, b) => b[1].length - a[1].length)[0];
+  let band = group ? group[0] : null, points = group ? group[1] : null;
+  if (!points) {
+    const red = det.filter((p) => RED_BANDS.has(p.band));
+    if (spread(red)) { points = red; band = "r-like"; }
+  }
+  let fit = null;
+  if (points) {
+    const xs = points.map((p) => Math.log10(p.t)), ys = points.map((p) => p.mag);
+    const mx = xs.reduce((s, x) => s + x, 0) / xs.length, my = ys.reduce((s, y) => s + y, 0) / ys.length;
+    const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+    const b = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) / sxx;
+    if (b / 2.5 >= 0.2 && b / 2.5 <= 3) fit = { a: my - b * mx, b, band, n: points.length, assumed: false };
+  }
+  if (!fit) {
+    const last = det.reduce((x, y) => (y.t > x.t ? y : x));
+    fit = { a: last.mag - 2.5 * Math.log10(last.t), b: 2.5, band: last.band, n: 1, assumed: true };
+  }
+  fit.alpha = fit.b / 2.5;
+  fit.at = (seconds) => fit.a + fit.b * Math.log10(seconds);
+  // A later upper limit that is fainter-than-predicted is fine; a brighter one means it faded faster.
+  const pool = fit.band === "r-like" ? (p) => RED_BANDS.has(p.band) : (p) => p.band === fit.band;
+  const lastDet = Math.max(...det.map((p) => p.t));
+  fit.fasterFade = rows.some((p) => p.upper && p.t > lastDet && pool(p) && p.mag < fit.at(p.t) - 0.3);
+  fit.rows = rows;
+  return fit;
+}
+
+/* ---------------- DOT exposure estimate ----------------
+   A simple CCD signal-to-noise model with assumed numbers. They are rough: change them
+   here when better values for DOT are known. */
+const DOT_PHOT = {
+  area_m2: 9.5,                 // 3.6 m primary minus the central obstruction
+  throughput: { "4K×4K Imager": 0.25, "ADFOSC": 0.18 },   // atmosphere-free optics × filter × CCD QE, r band
+  photonsAB0: 1.21e10,          // photons s⁻¹ m⁻² for AB = 0 through a ~1400 Å r filter
+  skyDark: 21.0,                // r mag per arcsec², moonless Devasthal sky
+  seeing: 1.2,                  // arcsec FWHM; aperture radius = 1 FWHM holds ~70% of the light
+  extinction: 0.12,             // r mag per airmass
+  readNoise: 6, pixel: 0.25,    // e⁻ and arcsec per (binned) pixel
+};
+
+/* Sky brightness in r with the Moon: a rough brightening that grows with phase and
+   shrinks with distance (about 18.6 mag/arcsec² 60° from a full Moon). */
+function skyBrightness(moonFraction, moonSep, moonUp) {
+  if (!moonUp) return DOT_PHOT.skyDark;
+  const factor = 1 + 9 * moonFraction ** 2 * Math.min(2.5, 60 / Math.max(moonSep || 90, 20));
+  return DOT_PHOT.skyDark - 2.5 * Math.log10(factor);
+}
+
+/* Seconds for a point source of magnitude mag to reach S/N = snr. */
+function exposureSeconds(mag, { instrument = "4K×4K Imager", snr = 10, sky = DOT_PHOT.skyDark, airmass = 1.2 } = {}) {
+  const P = DOT_PHOT, thr = P.throughput[instrument] || 0.2;
+  const zero = P.photonsAB0 * P.area_m2 * thr;                 // e⁻/s at mag 0
+  const aperture = Math.PI * P.seeing ** 2;                     // arcsec²
+  const S = 0.7 * zero * 10 ** (-0.4 * (mag + P.extinction * airmass));
+  const B = zero * aperture * 10 ** (-0.4 * sky);
+  const npix = aperture / P.pixel ** 2, R2 = npix * P.readNoise ** 2;
+  // snr² (S t + B t + R²) = S² t²  →  quadratic in t
+  const a = S * S, b = -(snr * snr) * (S + B), c = -(snr * snr) * R2;
+  return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
+}
+
+function fmtExposure(seconds) {
+  if (!isFinite(seconds)) return "—";
+  if (seconds < 60) return `${Math.max(5, Math.round(seconds / 5) * 5)} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} h`;
+}
+
+/* What DOT can do with a source of this r magnitude, with the sky and airmass at that time. */
+function exposureAdvice(mag, sky, airmass) {
+  const imaging = ["4K×4K Imager", "ADFOSC"].map((inst) => {
+    const s5 = exposureSeconds(mag, { instrument: inst, snr: 5, sky, airmass });
+    const s10 = exposureSeconds(mag, { instrument: inst, snr: 10, sky, airmass });
+    const cls = s10 <= 1800 ? "fit" : s5 <= 3600 ? "mosaic" : "large";
+    return { inst, s5, s10, cls };
+  });
+  const spec = mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
+    : mag <= 21.5 ? { cls: "mosaic", label: "Long exposure", note: "An ADFOSC spectrum needs about 1–2 hours; redshift from strong lines only." }
+      : { cls: "large", label: "Too faint", note: "Too faint for a useful ADFOSC spectrum; image it instead." };
+  return { imaging, spec };
+}
+
+/* Airmass from altitude (Kasten & Young 1989). */
+function airmassAt(alt) {
+  return alt <= 0 ? Infinity : 1 / (Math.sin(alt * DEG) + 0.50572 * (alt + 6.07995) ** -1.6364);
+}
+
+/* ---------------- mission colours ----------------
+   Fixed order, never cycled: the three missions seen most get the first three slots,
+   which stay distinct even when every pair can meet (sky map). Values live in style.css. */
+const MISSIONS = ["Fermi", "Einstein Probe", "SVOM", "Swift", "INTEGRAL", "Other"];
+const MISSION_COLOR = { Fermi: "var(--m1)", "Einstein Probe": "var(--m2)", SVOM: "var(--m3)", Swift: "var(--m4)", INTEGRAL: "var(--m5)", Other: "var(--muted)" };
+const MISSION_SHORT = { Fermi: "Fermi", "Einstein Probe": "EP", SVOM: "SVOM", Swift: "Swift", INTEGRAL: "INTEGRAL", Other: "Other" };
+function missionBadge(instrument) {
+  const m = mission(instrument);
+  return `<span class="mission-badge" style="--mc:${MISSION_COLOR[m]}">${esc(MISSION_SHORT[m])}</span>`;
+}
