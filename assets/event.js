@@ -1072,10 +1072,13 @@ function computeNights() {
   }
 }
 
-/* Expected brightness at a time, from the fade fitted to the Circular photometry. */
+/* Expected brightness range [bright, faint] at a time, from the fade fitted to the Circular photometry. */
 function expectedMag(fit, ms) {
   if (!fit) return null;
-  return fit.at((ms - Date.parse(record.trigger_time)) / 1000);
+  return fit.range((ms - Date.parse(record.trigger_time)) / 1000);
+}
+function fmtMagRange([bright, faint]) {
+  return faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
 }
 
 function renderNights() {
@@ -1096,14 +1099,14 @@ function renderNights() {
     const mag = n.when ? expectedMag(fit, n.when.t) : null;
     const tip = n.minutes
       ? `${n.windows.map(([a, b]) => `${fmtIST(new Date(a).toISOString(), "time")}–${fmtIST(new Date(b).toISOString(), "time")}`).join(", ")} IST · highest ${n.when.alt.toFixed(0)}° at ${fmtIST(new Date(n.when.t).toISOString(), "time")}`
-        + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ≈ ${mag.toFixed(1)} mag` : "")
+        + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ${fmtMagRange(mag)} mag` : "")
       : `Not above ${minAlt}° in astronomical darkness`;
     return `<button type="button" class="night-cell ${cls}" data-date="${n.date}" title="${esc(tip)}">
       <span class="nc-day">${i === 0 ? "Tonight" : esc(day)}</span><span class="nc-date">${esc(n.date.slice(8))}</span>
       <span class="nc-bar"><i style="height:${Math.round((n.minutes / maxMin) * 100)}%"></i></span>
       <span class="nc-hours">${hours >= 0.1 ? `${hours.toFixed(1)} h` : "—"}</span>
       <span class="nc-moon${moonClose ? " close" : ""}"><span class="moon-dot" style="--lit:${Math.round(n.moonFraction * 100)}%"></span>${n.moonUp && n.when ? `${n.moonSep.toFixed(0)}°` : `${Math.round(n.moonFraction * 100)}%`}</span>
-      ${mag ? `<span class="nc-mag">≈${mag.toFixed(1)}</span>` : ""}</button>`;
+      ${mag ? `<span class="nc-mag">${fmtMagRange(mag).replace("–", "–<wbr>")}</span>` : ""}</button>`;
   }).join("");
   for (const cell of document.querySelectorAll(".night-cell")) {
     cell.addEventListener("click", () => {
@@ -1162,8 +1165,9 @@ function renderLightCurve(main) {
   const tMin = Math.min(...rows.map((p) => p.t)) / 2;
   const tMax = Math.max(...rows.map((p) => p.t), targetT || 0) * 1.6;
   const mags = rows.map((p) => p.mag);
-  const predicted = fit && targetT ? fit.at(targetT) : null;
-  if (predicted) mags.push(predicted);
+  const range = fit && targetT ? fit.range(targetT) : null;
+  const predicted = range ? range[1] : null;      // the faint end drives the advice
+  if (range) mags.push(...range);
   let mTop = Math.floor(Math.min(...mags) - 0.5), mBot = Math.ceil(Math.max(...mags) + 0.5);
   const X = (t) => L + (Math.log10(t) - Math.log10(tMin)) / (Math.log10(tMax) - Math.log10(tMin)) * (W - L - R);
   const Y = (m) => T + (m - mTop) / (mBot - mTop) * (H - T - B);
@@ -1181,24 +1185,38 @@ function renderLightCurve(main) {
     parts.push(`<text class="lc-window-label" x="${X((next.windows[0][0] - t0) / 1000) + 4}" y="${T + 12}">DOT ${next === nights[0] ? "tonight" : esc(next.date.slice(5))}</text>`);
   }
   if (fit) {
-    const ts = [tMin, tMax].map((t) => [X(t), Y(fit.at(t))]);
-    parts.push(`<line class="lc-fit${fit.assumed ? " assumed" : ""}" x1="${ts[0][0]}" y1="${ts[0][1]}" x2="${ts[1][0]}" y2="${ts[1][1]}"/>`);
+    // Fitted fade up to the last detection; after it, a wedge from the fitted slope (bright)
+    // to a jet-break slope (faint).
+    const tEnd = Math.min(fit.tLast, tMax);
+    parts.push(`<line class="lc-fit${fit.assumed ? " assumed" : ""}" x1="${X(tMin)}" y1="${Y(fit.at(tMin))}" x2="${X(tEnd)}" y2="${Y(fit.at(tEnd))}"/>`);
+    if (fit.tLast < tMax) {
+      const steps = 24, ts = Array.from({ length: steps + 1 }, (_, i) => fit.tLast * (tMax / fit.tLast) ** (i / steps));
+      const brightPts = ts.map((t) => `${X(t).toFixed(1)},${Y(fit.range(t)[0]).toFixed(1)}`);
+      const faintPts = ts.map((t) => `${X(t).toFixed(1)},${Y(fit.range(t)[1]).toFixed(1)}`).reverse();
+      parts.push(`<polygon class="lc-range" points="${[...brightPts, ...faintPts].join(" ")}"/>`);
+      parts.push(`<polyline class="lc-fit${fit.assumed ? " assumed" : ""}" points="${brightPts.join(" ")}"/>`);
+      parts.push(`<polyline class="lc-fit steep" points="${faintPts.join(" ")}"/>`);
+    }
   }
   for (const p of rows) {
-    const x = X(p.t), y = Y(p.mag), tip = `${p.band} ${p.upper ? ">" : "="} ${p.mag.toFixed(2)}${p.err ? ` ± ${p.err}` : ""} at T+${fmtDuration(p.t * 1000)} · GCN ${p.circular}`;
+    const x = X(p.t), y = Y(p.mag), tip = `${p.band} ${p.upper ? ">" : "="} ${p.mag.toFixed(2)}${p.err ? ` ± ${p.err}` : ""} at T+${fmtDuration(p.t * 1000)} · GCN ${p.circular}${p.early ? " · first 15 min, not used in the fit" : ""}`;
     parts.push(p.upper
       ? `<path class="lc-pt ul ${BAND_CLASS(p.band)}" d="M${x - 5},${y - 4} L${x + 5},${y - 4} L${x},${y + 5} Z"><title>${esc(tip)}</title></path>`
-      : `<circle class="lc-pt ${BAND_CLASS(p.band)}" cx="${x}" cy="${y}" r="4.5"><title>${esc(tip)}</title></circle>`);
+      : `<circle class="lc-pt ${BAND_CLASS(p.band)}${p.early ? " early" : ""}" cx="${x}" cy="${y}" r="4.5"><title>${esc(tip)}</title></circle>`);
   }
-  if (predicted) {
-    const x = X(targetT), y = Y(predicted);
-    parts.push(`<path class="lc-pred" d="M${x},${y - 7} L${x + 7},${y} L${x},${y + 7} L${x - 7},${y} Z"/><text class="lc-pred-label" x="${x - 10}" y="${y - 10}" text-anchor="end">≈ ${predicted.toFixed(1)}</text>`);
+  if (range) {
+    const x = X(targetT), yb = Y(range[0]), yf = Y(range[1]);
+    parts.push(`<line class="lc-pred-bar" x1="${x}" x2="${x}" y1="${yb}" y2="${yf}"/>`
+      + `<path class="lc-pred" d="M${x},${yf - 6} L${x + 6},${yf} L${x},${yf + 6} L${x - 6},${yf} Z"/>`
+      + `<circle class="lc-pred-bright" cx="${x}" cy="${yb}" r="4"/>`
+      + `<text class="lc-pred-label" x="${x - 10}" y="${(yb + yf) / 2 + 4}" text-anchor="end">${fmtMagRange(range)}</text>`);
   }
   parts.push(`<text class="axis" x="12" y="${T + (H - T - B) / 2}" transform="rotate(-90 12 ${T + (H - T - B) / 2})" text-anchor="middle">mag</text>`);
   document.getElementById("cp-svg").innerHTML = parts.join("");
   const bands = [...new Set(rows.map((p) => p.band))];
   document.getElementById("cp-lc-legend").innerHTML = bands.map((b) => `<span class="${BAND_CLASS(b)}"><i></i>${esc(b)}</span>`).join("")
-    + `<span class="ul-key">▼ upper limit</span>${fit ? `<span class="fit-key${fit.assumed ? " assumed" : ""}">${fit.assumed ? "assumed fade" : "fitted fade"}</span>` : ""}`;
+    + `<span class="ul-key">▼ upper limit</span>${fit ? `<span class="fit-key${fit.assumed ? " assumed" : ""}">${fit.assumed ? "assumed fade" : "fitted fade"}</span><span class="range-key">range to a jet-break fade (α = ${STEEP_ALPHA})</span>` : ""}`
+    + (rows.some((p) => p.early) ? `<span class="early-key">○ first 15 min, not fitted</span>` : "");
 
   if (!fit || !next || !predicted) {
     advice.innerHTML = `<p class="muted">${fit ? "No DOT window in the next 14 nights to estimate for." : "Only upper limits so far: no brightness estimate."}</p>`;
@@ -1208,14 +1226,16 @@ function renderLightCurve(main) {
   const alt = altitudeJ2000(main.ra, main.dec, when), airmass = airmassAt(Math.max(alt, minAlt));
   const moon = moonPosition(when), moonUp = moonAltitude(when) > 0, sep = angularDistance(main.ra, main.dec, moon.ra, moon.dec);
   const sky = skyBrightness(moonIllumination(when).fraction, sep, moonUp);
-  const adv = exposureAdvice(predicted, sky, airmass);
+  const adv = exposureAdvice(predicted, sky, airmass);    // planned for the faint end
   const fitText = fit.assumed
     ? `one detection, assuming the usual fade F ∝ t<sup>−1</sup>`
     : `fade α = ${fit.alpha.toFixed(2)} fitted to ${fit.n} ${esc(fit.band)} points`;
   advice.innerHTML = `
-    <p class="cp-expect"><strong>≈ ${predicted.toFixed(1)} mag</strong> expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
+    <p class="cp-expect"><strong>${fmtMagRange(range)} mag</strong> expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
       <span class="muted">(${fitText}${fit.band !== "r-like" && !RED_BANDS.has(fit.band) ? `; ${esc(fit.band)} treated as r` : ""})</span></p>
-    ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than this fit allows: the source has probably faded faster, so treat this as a bright limit.</p>` : ""}
+    ${range[1] - range[0] >= 0.05 ? `<p class="muted small-print">The bright end keeps the fitted fade; the faint end assumes it steepened to α = ${STEEP_ALPHA} after the last measurement, as after a jet break. Exposure times below are for the faint end, ${range[1].toFixed(1)} mag.</p>` : ""}
+    ${rows.some((p) => p.early) ? `<p class="muted small-print">Measurements from the first 15 minutes are plotted but left out of the fit (early rise or reverse-shock flash).</p>` : ""}
+    ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than the fitted fade allows: the source has faded faster, so expect the faint end or fainter.</p>` : ""}
     <p class="muted small-print">Sky ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
     <div class="exp-grid">
       ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} imaging</strong><span>S/N 5 in <b>${fmtExposure(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposure(x.s10)}</b></span></div>`).join("")}

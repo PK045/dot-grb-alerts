@@ -722,14 +722,25 @@ function applyTheme() {
 /* Bands treated as "red" (close to r) when one band alone has too few points. */
 const RED_BANDS = new Set(["r", "R", "clear", "VT_R", "L", "o", "c", "G", "w", "CR"]);
 
+const EARLY_SECONDS = 900;   // first 15 min: rising light or a reverse-shock flash, left out when later points exist
+const STEEP_ALPHA = 2.2;     // decay after a jet break, used for the faint end of the range
+
 /* Power-law fade m(t) = a + b·log10(t) from reported detections (photometry rows are
    {t, mag, band, upper} or the compact [t, mag, band, upper] of events.json). Uses the
    band with most detections spread in time, else all red bands, else the latest point
-   with the typical decay F ∝ t^-1 (b = 2.5). */
+   with the typical decay F ∝ t^-1 (b = 2.5). Detections in the first 15 minutes are
+   left out when later ones exist.
+
+   fit.range(t) gives [bright, faint]: up to the last detection both follow the fit;
+   after it the bright end keeps the fitted slope and the faint end steepens to
+   α = 2.2, as after a jet break. */
 function fitDecay(photometry) {
   const rows = (photometry || []).map((p) => Array.isArray(p) ? { t: p[0], mag: p[1], band: p[2], upper: !!p[3] } : p);
-  const det = rows.filter((p) => !p.upper && p.t > 0);
-  if (!det.length) return null;
+  const all = rows.filter((p) => !p.upper && p.t > 0);
+  if (!all.length) return null;
+  const late = all.filter((p) => p.t >= EARLY_SECONDS);
+  const det = late.length ? late : all;
+  for (const p of rows) p.early = !p.upper && late.length > 0 && p.t > 0 && p.t < EARLY_SECONDS;
   const spread = (list) => list.length >= 2 && Math.max(...list.map((p) => p.t)) / Math.min(...list.map((p) => p.t)) >= 1.5;
   const byBand = {};
   for (const p of det) (byBand[p.band] ||= []).push(p);
@@ -753,9 +764,15 @@ function fitDecay(photometry) {
   }
   fit.alpha = fit.b / 2.5;
   fit.at = (seconds) => fit.a + fit.b * Math.log10(seconds);
+  fit.tLast = Math.max(...det.map((p) => p.t));
+  fit.range = (seconds) => {
+    if (seconds <= fit.tLast) return [fit.at(seconds), fit.at(seconds)];
+    const steep = fit.at(fit.tLast) + 2.5 * STEEP_ALPHA * Math.log10(seconds / fit.tLast);
+    return [Math.min(fit.at(seconds), steep), Math.max(fit.at(seconds), steep)];
+  };
   // A later upper limit that is fainter-than-predicted is fine; a brighter one means it faded faster.
   const pool = fit.band === "r-like" ? (p) => RED_BANDS.has(p.band) : (p) => p.band === fit.band;
-  const lastDet = Math.max(...det.map((p) => p.t));
+  const lastDet = fit.tLast;
   fit.fasterFade = rows.some((p) => p.upper && p.t > lastDet && pool(p) && p.mag < fit.at(p.t) - 0.3);
   fit.rows = rows;
   return fit;
