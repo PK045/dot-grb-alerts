@@ -576,3 +576,10 @@ function onLiveData(data) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && live.seen) { live.seen = 0; setTimeout(() => setTitleCount(0), 4000); } });
 
 main();
+
+/* Canvas colours come from CSS variables, so repaint the map when the theme changes. */
+window.addEventListener("themechange", () => {
+  if (!mapState.layer || !mapState.slider) return;
+  mapState.colors = skyColors();
+  drawMapAt(new Date(mapState.slider.value()));
+});

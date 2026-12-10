@@ -683,3 +683,32 @@ function setTitleCount(count) {
   const base = document.title.replace(/^\(\d+\) /, "");
   document.title = count ? `(${count}) ${base}` : base;
 }
+
+/* ---------------- light / dark switch ---------------- */
+const systemLight = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+function activeTheme() {
+  return document.documentElement.dataset.theme || (systemLight && systemLight.matches ? "light" : "dark");
+}
+
+/* Mark the theme in use, label the switch, and tell canvases to repaint. */
+function applyTheme() {
+  const theme = activeTheme(), next = theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.activeTheme = theme;
+  const button = document.getElementById("theme-toggle");
+  if (button) { button.title = `Switch to ${next} theme`; button.setAttribute("aria-label", button.title); }
+  window.dispatchEvent(new Event("themechange"));
+}
+
+(function setupThemeToggle() {
+  const button = document.getElementById("theme-toggle");
+  if (button) button.addEventListener("click", () => {
+    const next = activeTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("dot-theme", next); } catch { /* private mode */ }
+    applyTheme();
+  });
+  if (systemLight) systemLight.addEventListener("change", () => { if (!document.documentElement.dataset.theme) applyTheme(); });
+  document.documentElement.dataset.activeTheme = activeTheme();
+  if (button) { const next = activeTheme() === "dark" ? "light" : "dark"; button.title = `Switch to ${next} theme`; button.setAttribute("aria-label", button.title); }
+})();

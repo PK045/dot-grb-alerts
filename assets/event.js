@@ -1006,3 +1006,10 @@ async function main() {
 }
 
 main();
+
+/* The sky-context canvas takes its colours from CSS variables: repaint it for the new theme. */
+window.addEventListener("themechange", () => {
+  if (!ctx.layer || !ctx.slider) return;
+  ctx.colors = skyColors();
+  drawContextAt(new Date(ctx.slider.value()));
+});
