@@ -426,6 +426,49 @@ table.events tbody tr:last-child td { border-bottom: 0; }
 .share-chart .now { stroke: var(--ink); stroke-width: 1.5; }
 .chart .spread { fill: var(--accent); opacity: .13; }
 .chart-legend .l-spread::before { background: var(--accent); opacity: .3; height: 10px; vertical-align: -1px; }
+.chart-legend .l-keyhole::before { background: repeating-linear-gradient(45deg, var(--red) 0 2px, transparent 2px 5px); height: 10px; vertical-align: -1px; opacity: .8; }
+.chart-legend .l-sep::before { background: var(--moon); }
+.chart .keyhole { stroke: var(--red); stroke-width: 1; stroke-dasharray: 3 3; opacity: .8; }
+.chart .sep { stroke: var(--moon); stroke-width: 2; fill: none; stroke-linejoin: round; }
+.chart .sep.set { opacity: .35; stroke-dasharray: 2 4; }
+.chart .chart-title { fill: var(--ink-2); font-weight: 600; }
+
+/* Transit / now / best / Moon figures under the visibility chart */
+.vis-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+.vis-stats > div { padding: 10px 12px; border-radius: 10px; background: var(--inner); border: 1px solid var(--inner-edge); min-width: 0; }
+.vis-stats .v { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.vis-stats .v2 { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.vis-stats .keyhole-note { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--red); }
+
+/* Quick links under the facts */
+.quick-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+
+/* Instrument triage */
+.triage { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.triage-item { padding: 12px 14px; border-radius: 12px; background: var(--inner); border: 1px solid var(--inner-edge); border-left: 3px solid var(--muted); min-width: 0; }
+.triage-item .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.triage-item .verdict { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.triage-item .row2 { color: var(--ink-2); font-size: 12.5px; margin-top: 3px; }
+.triage-item .row3 { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.4; }
+.triage-item.fit { border-left-color: var(--green); } .triage-item.fit .verdict { background: var(--green-bg); color: var(--green); }
+.triage-item.mosaic { border-left-color: var(--amber); } .triage-item.mosaic .verdict { background: var(--amber-bg); color: var(--amber); }
+.triage-item.large { border-left-color: var(--red); } .triage-item.large .verdict { background: var(--red-bg); color: var(--red); }
+.triage-item.wait { border-left-color: var(--blue); } .triage-item.wait .verdict { background: var(--blue-bg); color: var(--blue); }
+.triage-item.unknown .verdict { background: var(--panel-2); color: var(--muted); }
+
+/* Circular tags and highlights */
+.circulars summary .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.circulars summary .tag { font-weight: 500; }
+.tag.kind { border-color: transparent; font-weight: 700; }
+.tag.kind.z { background: var(--violet-bg, rgba(177,151,252,.16)); color: var(--moon); }
+.tag.kind.cp { background: var(--green-bg); color: var(--green); }
+.tag.kind.ul { background: var(--panel-2); color: var(--muted); }
+.tag.kind.x { background: var(--blue-bg); color: var(--blue); }
+.tag.kind.radio { background: var(--amber-bg); color: var(--amber); }
+.circ-highlights { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: var(--ink-2); padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line-soft); }
+.circ-highlights .btn { margin-left: auto; }
+.circulars { max-height: 640px; overflow-y: auto; scrollbar-width: thin; padding-right: 4px; }
+
 #aladin { width: 100%; height: 430px; border-radius: 10px; overflow: hidden; background: #000; }
 .aladin-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .aladin-fallback { height: 100%; display: grid; place-items: center; color: #aab; text-align: center; padding: 20px; }
@@ -526,6 +569,7 @@ table.events tbody tr:hover { background: var(--inner); }
 .chart .target { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 55%, transparent)); }
 
 @media (max-width: 960px) {
+  .triage, .vis-stats { grid-template-columns: repeat(2, 1fr); }
   .hero, .two, .night-grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .facts { grid-template-columns: repeat(2, 1fr); }
@@ -533,6 +577,7 @@ table.events tbody tr:hover { background: var(--inner); }
   .fact:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
 }
 @media (max-width: 720px) {
+  .triage { grid-template-columns: 1fr; }
   .wrap { padding: 0 14px; }
   .topbar nav a.hide-sm { display: none; }
   .brand small { display: none; }

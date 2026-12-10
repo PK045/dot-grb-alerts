@@ -68,7 +68,45 @@ function renderFacts() {
   if (button) button.addEventListener("click", () => copyText(`${fmtRA(best.ra)} ${fmtDec(best.dec)}`, button));
 }
 
+/* ---------------- instrument triage ---------------- */
+// Fields of view as used by the DOT Transient Monitor (github.com/Yashandyash30/dot-transient-monitor).
+const DOT_INSTRUMENTS = [
+  { name: "4K×4K Imager", fov: 6.5, use: "Optical imaging" },
+  { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy" },
+  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR spectroscopy", slit: true },
+  { name: "TIRCAM2", fov: 1.44, use: "NIR imaging" },
+];
+
+function fmtArcmin(value) { return value >= 120 ? `${(value / 60).toFixed(1)}°` : `${value < 20 ? value.toFixed(1) : value.toFixed(0)}′`; }
+
+function triageInstrument(inst, radiusArcsec) {
+  if (!radiusArcsec) return { cls: "unknown", label: "Radius unquoted", note: "No error radius was reported for this position." };
+  const r = radiusArcsec / 60, d = 2 * r;
+  if (inst.slit && r > 0.5) {
+    return { cls: "wait", label: "Needs optical ID", note: `Error radius ${fmtArcmin(r)} is larger than the ${fmtArcmin(inst.fov)} slit-viewer; point it once a counterpart is known.` };
+  }
+  if (d <= 0.8 * inst.fov) return { cls: "fit", label: "One pointing", note: `The ${fmtArcmin(d)} error circle fits inside the ${fmtArcmin(inst.fov)} field.` };
+  if (d <= inst.fov) return { cls: "fit", label: "Tight fit", note: `The ${fmtArcmin(d)} error circle just fits the ${fmtArcmin(inst.fov)} field; its edge may be cut.` };
+  const n = Math.ceil(d / (0.9 * inst.fov)), tiles = n * n;
+  if (n <= 4) return { cls: "mosaic", label: `${n}×${n} mosaic`, note: `About ${tiles} pointings of ${fmtArcmin(inst.fov)} with 10% overlap cover the ${fmtArcmin(d)} circle.` };
+  return { cls: "large", label: "Too large", note: `The ${fmtArcmin(d)} circle would need ${tiles > 1000 ? "thousands of" : `about ${tiles}`} pointings; wait for a sharper position.` };
+}
+
+function renderTriage() {
+  const best = bestPosition();
+  if (best.ra === null || best.ra === undefined) { document.getElementById("triage-card").hidden = true; return; }
+  document.getElementById("triage-hint").textContent = best.radius_arcsec
+    ? `For the ${fmtRadius(best.radius_arcsec)} ${best.instrument || ""} error circle`.replace(/\s+error/, " error")
+    : "Position without a quoted error radius";
+  document.getElementById("triage").innerHTML = DOT_INSTRUMENTS.map((inst) => {
+    const t = triageInstrument(inst, best.radius_arcsec);
+    return `<div class="triage-item ${t.cls}"><div class="row1"><strong>${esc(inst.name)}</strong><span class="verdict">${esc(t.label)}</span></div>
+      <div class="row2"><span class="mono">${fmtArcmin(inst.fov)}</span> · ${esc(inst.use)}</div><div class="row3">${esc(t.note)}</div></div>`;
+  }).join("");
+}
+
 /* ---------------- visibility chart ---------------- */
+const ZENITH_LIMIT = 86;   // DOT cannot track through the last few degrees around the zenith.
 function renderChart(vis = record.visibility) {
   const svg = document.getElementById("chart");
   if (!svg) return;
@@ -76,23 +114,34 @@ function renderChart(vis = record.visibility) {
     svg.outerHTML = `<div class="notice-box">No visibility data for this trigger.</div>`;
     return;
   }
+  const best = bestPosition();
   const { t0, step_min: step, target, moon, sun } = vis.curve;
   const start = Date.parse(t0), n = target.length;
-  const W = 920, H = 380, L = 46, R = 58, T = 30, B = 38;
-  const pw = W - L - R, ph = H - T - B;
+  // Main altitude panel on top, Moon-distance strip below it.
+  const W = 920, H = 470, L = 46, R = 58, T = 30, ph = 300, S = T + ph + 30, sh = 66;
+  const pw = W - L - R;
   const tx = (ms) => L + ((ms - start) / ((n - 1) * step * 60000)) * pw;
   const xi = (i) => L + (i / (n - 1)) * pw;
   const ya = (alt) => T + ((90 - Math.max(0, Math.min(90, alt))) / 90) * ph;
-  const parts = [`<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="var(--panel-2)"/>`];
+  const ys = (sep) => S + (1 - sep / 180) * sh;
+  const timeAt = (i) => new Date(start + i * step * 60000);
+  const sep = target.map((_, i) => { const m = moonPosition(timeAt(i)); return angularDistance(best.ra, best.dec, m.ra, m.dec); });
+  const parts = [
+    `<defs><pattern id="keyhole-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--red)" stroke-width="1.4" opacity=".55"/></pattern></defs>`,
+    `<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="var(--panel-2)"/>`,
+    `<rect x="${L}" y="${S}" width="${pw}" height="${sh}" fill="var(--panel-2)"/>`,
+  ];
 
-  // Daylight and twilight bands from the Sun's altitude.
+  // Daylight and twilight bands from the Sun's altitude, in both panels.
   const band = (test, fill, opacity) => {
     let from = null;
     for (let i = 0; i <= n; i++) {
       const on = i < n && test(sun[i]);
       if (on && from === null) from = i;
       if (!on && from !== null) {
-        parts.push(`<rect x="${xi(from)}" y="${T}" width="${xi(i - 1) - xi(from) + pw / (n - 1)}" height="${ph}" fill="${fill}" opacity="${opacity}"/>`);
+        const w = xi(i - 1) - xi(from) + pw / (n - 1);
+        parts.push(`<rect x="${xi(from)}" y="${T}" width="${w}" height="${ph}" fill="${fill}" opacity="${opacity}"/>`);
+        parts.push(`<rect x="${xi(from)}" y="${S}" width="${w}" height="${sh}" fill="${fill}" opacity="${opacity}"/>`);
         from = null;
       }
     }
@@ -105,23 +154,47 @@ function renderChart(vis = record.visibility) {
     parts.push(`<rect class="window" x="${x1}" y="${T}" width="${Math.max(1, x2 - x1)}" height="${ph}"/>`);
     parts.push(`<rect x="${x1}" y="${T - 12}" width="${Math.max(2, x2 - x1)}" height="6" rx="3" fill="var(--green)"/>`);
   }
+  // Zenith keyhole: the target cannot be tracked above ZENITH_LIMIT.
+  parts.push(`<rect x="${L}" y="${ya(90)}" width="${pw}" height="${ya(ZENITH_LIMIT) - ya(90)}" fill="url(#keyhole-hatch)"/>`);
+  parts.push(`<line class="keyhole" x1="${L}" x2="${L + pw}" y1="${ya(ZENITH_LIMIT)}" y2="${ya(ZENITH_LIMIT)}"/>`);
   for (const alt of [0, 30, 60, 90]) {
     parts.push(`<line class="axis" x1="${L}" x2="${L + pw}" y1="${ya(alt)}" y2="${ya(alt)}" stroke-width="${alt ? 0.7 : 1.2}"/>`);
     parts.push(`<text x="${L - 8}" y="${ya(alt) + 4}" text-anchor="end">${alt}°</text>`);
   }
   for (const airmass of [1.0, 1.2, 1.5, 2.0, 3.0]) {
     const alt = Math.asin(1 / airmass) / DEG;
+    parts.push(`<line class="axis" x1="${L + pw}" x2="${L + pw + 4}" y1="${ya(alt)}" y2="${ya(alt)}"/>`);
     parts.push(`<text x="${L + pw + 8}" y="${ya(alt) + 4}">${airmass.toFixed(1)}</text>`);
   }
   parts.push(`<text x="${L + pw + 8}" y="${T - 10}">airmass</text>`);
   parts.push(`<line class="limit" x1="${L}" x2="${L + pw}" y1="${ya(minAlt)}" y2="${ya(minAlt)}"/>`);
 
-  // Hour ticks every 2 h in IST (UTC+5:30).
+  // Moon-distance strip: shaded below 30°, where scattered moonlight matters most.
+  parts.push(`<rect x="${L}" y="${ys(30)}" width="${pw}" height="${ys(0) - ys(30)}" fill="var(--red)" opacity=".1"/>`);
+  for (const value of [0, 90, 180]) {
+    parts.push(`<line class="axis" x1="${L}" x2="${L + pw}" y1="${ys(value)}" y2="${ys(value)}" stroke-width="${value ? 0.6 : 1}"/>`);
+    parts.push(`<text x="${L - 8}" y="${ys(value) + 4}" text-anchor="end">${value}°</text>`);
+  }
+  parts.push(`<text x="${L + 6}" y="${S - 6}" class="chart-title">Distance from the Moon</text>`);
+  const sepPath = (keep) => {
+    let d = "", pen = false;
+    sep.forEach((value, i) => {
+      if (!keep(i)) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${xi(i).toFixed(1)},${ys(value).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  const up = sepPath((i) => moon[i] > 0), down = sepPath((i) => moon[i] <= 0);
+  if (down) parts.push(`<path class="sep set" d="${down}"/>`);
+  if (up) parts.push(`<path class="sep" d="${up}"/>`);
+
+  // Hour ticks every 2 h in IST (UTC+5:30), under the strip.
   const end = start + (n - 1) * step * 60000, shift = 5.5 * 3600000, two = 7200000;
   for (let ms = Math.ceil((start + shift) / two) * two - shift; ms <= end; ms += two) {
     const x = tx(ms);
-    parts.push(`<line class="axis" x1="${x}" x2="${x}" y1="${T + ph}" y2="${T + ph + 5}"/>`);
-    parts.push(`<text x="${x}" y="${T + ph + 20}" text-anchor="middle">${fmtIST(new Date(ms), "time")}</text>`);
+    parts.push(`<line class="axis" x1="${x}" x2="${x}" y1="${S + sh}" y2="${S + sh + 5}"/>`);
+    parts.push(`<text x="${x}" y="${S + sh + 20}" text-anchor="middle">${fmtIST(new Date(ms), "time")}</text>`);
   }
   parts.push(`<text x="${L + pw}" y="${H - 2}" text-anchor="end">IST</text>`);
 
@@ -134,7 +207,7 @@ function renderChart(vis = record.visibility) {
     });
     if (d) parts.push(`<path class="${cls}" d="${d}"/>`);
   };
-  const radius = (bestPosition().radius_arcsec || 0) / 3600;
+  const radius = (best.radius_arcsec || 0) / 3600;
   if (radius >= 0.5) {
     // Every point of a circle of radius r around the centre lies within ±r of its altitude.
     const upper = target.map((a) => Math.min(90, a + radius)), lower = target.map((a) => Math.max(0, a - radius));
@@ -158,15 +231,16 @@ function renderChart(vis = record.visibility) {
   if (target[peak] > 0) {
     parts.push(`<circle cx="${xi(peak)}" cy="${ya(target[peak])}" r="4.5" fill="var(--accent)" stroke="var(--panel)" stroke-width="2"/>`);
     const anchor = peak > n * 0.85 ? "end" : peak < n * 0.15 ? "start" : "middle";
-    parts.push(`<text x="${xi(peak)}" y="${ya(target[peak]) - 10}" text-anchor="${anchor}" style="fill:var(--accent);font-weight:700">${target[peak].toFixed(0)}° peak</text>`);
+    const label = target[peak] > ZENITH_LIMIT - 6 ? ya(target[peak]) + 20 : ya(target[peak]) - 10;
+    parts.push(`<text x="${xi(peak)}" y="${label}" text-anchor="${anchor}" style="fill:var(--accent);font-weight:700">${target[peak].toFixed(0)}° peak</text>`);
   }
   const now = Date.now();
   if (now >= start && now <= end) {
-    parts.push(`<line class="now" x1="${tx(now)}" x2="${tx(now)}" y1="${T}" y2="${T + ph}"/>`);
+    parts.push(`<line class="now" x1="${tx(now)}" x2="${tx(now)}" y1="${T}" y2="${S + sh}"/>`);
     parts.push(`<text x="${tx(now) + 4}" y="${T + 14}" style="fill:var(--ink);font-weight:700">Now</text>`);
   }
-  parts.push(`<line class="cursor" id="cursor" x1="0" x2="0" y1="${T}" y2="${T + ph}" visibility="hidden"/>`);
-  parts.push(`<rect id="hover" x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/>`);
+  parts.push(`<line class="cursor" id="cursor" x1="0" x2="0" y1="${T}" y2="${S + sh}" visibility="hidden"/>`);
+  parts.push(`<rect id="hover" x="${L}" y="${T}" width="${pw}" height="${S + sh - T}" fill="transparent"/>`);
   svg.innerHTML = parts.join("");
 
   const wrap = document.getElementById("chart-wrap");
@@ -184,7 +258,8 @@ function renderChart(vis = record.visibility) {
     const airmass = alt > 0 ? (1 / Math.sin(alt * DEG)).toFixed(2) : "—";
     const sky = sun[i] > -0.833 ? "Day" : sun[i] > -18 ? "Twilight" : "Dark";
     const spread = radius >= 0.5 ? ` (circle ${Math.max(0, alt - radius).toFixed(0)}–${Math.min(90, alt + radius).toFixed(0)}°)` : "";
-    tip.innerHTML = `<b>${fmtIST(new Date(start + i * step * 60000), "time")} IST</b>Centre ${alt.toFixed(1)}° · airmass ${airmass}${spread}<br>Moon ${moon[i].toFixed(0)}° · ${sky}`;
+    const keyhole = alt > ZENITH_LIMIT ? `<br><span style="color:var(--red)">Inside the ${ZENITH_LIMIT}° zenith limit</span>` : "";
+    tip.innerHTML = `<b>${fmtIST(timeAt(i), "time")} IST</b>Centre ${alt.toFixed(1)}° · airmass ${airmass}${spread}<br>Moon ${sep[i].toFixed(0)}° away${moon[i] > 0 ? `, ${moon[i].toFixed(0)}° up` : ", set"} · ${sky}${keyhole}`;
     tip.style.left = `${(xi(i) / W) * box.width}px`;
     tip.style.top = `${(ya(Math.max(alt, 0)) / H) * box.height}px`;
     tip.hidden = false;
@@ -196,7 +271,41 @@ function renderChart(vis = record.visibility) {
     ? `Night of ${fmtIST(vis.night[0], "date")} · computed in your browser`
     : `Computed ${fmtIST(vis.computed)} IST for the best position`;
   document.getElementById("limit-label").textContent = `DOT limit ${minAlt}°`;
+  renderVisStats(vis, { target, sun, sep, moon, timeAt });
   renderWindows(vis);
+}
+
+/* Transit, current altitude, best dark altitude and closest Moon for the night shown. */
+function renderVisStats(vis, curve) {
+  const best = bestPosition();
+  const box = document.getElementById("vis-stats");
+  if (best.ra === null || best.ra === undefined) { box.innerHTML = ""; return; }
+  const airmass = (alt) => (alt > 0 ? (1 / Math.sin(alt * DEG)).toFixed(2) : "—");
+  // Transit nearest the middle of the night: hour angle zero.
+  const mid = (Date.parse(vis.night[0]) + Date.parse(vis.night[1])) / 2;
+  const [ra, dec] = precessJ2000(best.ra, best.dec, new Date(mid));
+  const ha = ((lstDegrees(new Date(mid)) - ra + 540) % 360) - 180;
+  const transit = new Date(mid - (ha / 15.04107) * 3600000);
+  const transitAlt = 90 - Math.abs(DOT.lat - dec);
+  const transitDark = sunAltitude(transit) <= -18;
+  const nowAlt = altitudeJ2000(best.ra, best.dec, new Date());
+  let darkPeak = null, closest = null;
+  curve.target.forEach((alt, i) => {
+    if (curve.sun[i] > -18) return;
+    if (darkPeak === null || alt > curve.target[darkPeak]) darkPeak = i;
+    if (curve.moon[i] > 0 && (closest === null || curve.sep[i] < curve.sep[closest])) closest = i;
+  });
+  const stats = [
+    ["Transit", `${fmtIST(transit, "time")} IST`, `${transitAlt.toFixed(1)}° · airmass ${airmass(transitAlt)}${transitDark ? "" : " · not in dark time"}`],
+    ["Now", nowAlt > 0 ? `${nowAlt.toFixed(1)}°` : "Below horizon", nowAlt > 0 ? `airmass ${airmass(nowAlt)}` : `${nowAlt.toFixed(0)}°`],
+    ["Highest while dark", darkPeak === null || curve.target[darkPeak] <= 0 ? "Not up" : `${curve.target[darkPeak].toFixed(1)}°`,
+      darkPeak === null || curve.target[darkPeak] <= 0 ? "during dark time" : `${fmtIST(curve.timeAt(darkPeak), "time")} IST · airmass ${airmass(curve.target[darkPeak])}`],
+    ["Closest Moon while dark", closest === null ? "Moon down" : `${curve.sep[closest].toFixed(0)}°`,
+      vis.moon_illumination !== null && vis.moon_illumination !== undefined ? `${(vis.moon_illumination * 100).toFixed(0)}% illuminated` : ""],
+  ];
+  const keyhole = transitAlt > ZENITH_LIMIT
+    ? `<p class="keyhole-note">Passes within ${(90 - transitAlt).toFixed(1)}° of the zenith: DOT cannot track above ${ZENITH_LIMIT}°, so expect a short pause around transit.</p>` : "";
+  box.innerHTML = stats.map(([label, value, sub]) => `<div><div class="eyebrow">${label}</div><div class="v">${value}</div><div class="v2">${sub}</div></div>`).join("") + keyhole;
 }
 
 function renderWindows(vis) {
@@ -205,9 +314,6 @@ function renderWindows(vis) {
     const when = now < s ? `starts in ${fmtDuration(s - now)}` : now < e ? `open · ${fmtDuration(e - now)} left` : "passed";
     return `<li><span><strong>${fmtIST(a, "date")} · ${fmtIST(a, "time")}–${fmtIST(b, "time")} IST</strong><br><span class="state">${fmtDuration(e - s)} · ${when}</span></span></li>`;
   });
-  const moonBits = [];
-  if (vis.moon_illumination !== null && vis.moon_illumination !== undefined) moonBits.push(`Moon ${(vis.moon_illumination * 100).toFixed(0)}% illuminated`);
-  moonBits.push(vis.moon_sep_min !== null && vis.moon_sep_min !== undefined ? `closest approach ${vis.moon_sep_min.toFixed(0)}° while dark` : "Moon below the horizon while dark");
   if (!items.length) {
     const reason = record.status === "below"
       ? `The target never rises above ${minAlt}° from Devasthal (peak ≈ ${vis.peak_alt?.toFixed(0)}°).`
@@ -215,7 +321,7 @@ function renderWindows(vis) {
       : "No stretch of the next two nights has the Sun below −18° and the target above the limit.";
     items.push(`<li><span><strong>No DOT observing window</strong><br><span class="state">${reason}</span></span></li>`);
   }
-  items.push(`<li><span class="state">${moonBits.join(" · ")} · night ${fmtIST(vis.night[0], "time")}–${fmtIST(vis.night[1], "time")} IST</span></li>`);
+  items.push(`<li><span class="state">Dark time ${fmtIST(vis.night[0], "time")}–${fmtIST(vis.night[1], "time")} IST · Sun below −18°</span></li>`);
   document.getElementById("windows").innerHTML = items.join("");
 }
 
@@ -561,15 +667,81 @@ function renderTimeline() {
   document.getElementById("pos-hint").textContent = `${positions.length} entr${positions.length === 1 ? "y" : "ies"}`;
 }
 
+/* Facilities and result types recognised in Circular subjects. */
+const FACILITIES = [
+  [/Fermi[- ]?LAT|\bLAT\b/, "Fermi-LAT"], [/Fermi[- ]?GBM|\bGBM\b/, "Fermi-GBM"], [/\bSwift\b/, "Swift"],
+  [/\bSVOM\b/, "SVOM"], [/Einstein Probe|\bEP\b/, "Einstein Probe"], [/GECAM/, "GECAM"], [/Konus/, "Konus-Wind"],
+  [/AstroSat|CZTI/, "AstroSat"], [/HXMT/, "Insight-HXMT"], [/INTEGRAL/, "INTEGRAL"], [/IceCube/, "IceCube"],
+  [/GRANDMA/, "GRANDMA"], [/MASTER/, "MASTER"], [/\bGTC\b/, "GTC"], [/\bVLT\b|X-shooter|FORS/, "VLT"],
+  [/Keck/, "Keck"], [/Gemini/, "Gemini"], [/\bNOT\b|Nordic Optical/, "NOT"], [/\bLCO\b|Las Cumbres/, "LCO"],
+  [/GROWTH|\bGIT\b/, "GROWTH"], [/COLIBR/, "COLIBRÍ"], [/Liverpool/, "Liverpool Telescope"], [/\bZTF\b|Zwicky/, "ZTF"],
+  [/\bGOTO\b/, "GOTO"], [/\bTNG\b/, "TNG"], [/\bLBT\b/, "LBT"], [/\bREM\b/, "REM"], [/KAIT/, "KAIT"],
+  [/NuSTAR/, "NuSTAR"], [/Chandra/, "Chandra"], [/\bVLA\b/, "VLA"], [/ATCA/, "ATCA"], [/MeerKAT/, "MeerKAT"],
+  [/u?GMRT/, "GMRT"], [/\bDOT\b|Devasthal|\bDFOT\b|ARIES/, "ARIES"], [/\bHCT\b|Himalayan Chandra/, "HCT"],
+];
+const RESULT_TYPES = [
+  [/redshift|spectroscop/i, "Redshift", "z"],
+  [/afterglow|counterpart|optical (?:transient|detection|source)|candidate|NIR detection/i, "Counterpart", "cp"],
+  [/upper limit|non-detection|no (?:optical |X-ray )?(?:counterpart|afterglow)/i, "Upper limits", "ul"],
+  [/X-ray|\bXRT\b|\bFXT\b|\bMXT\b|NuSTAR|Chandra/i, "X-ray", "x"],
+  [/radio|\bVLA\b|ATCA|MeerKAT|GMRT/i, "Radio", "radio"],
+];
+
+/* "z = 4.322" from a redshift Circular, or null. */
+function findRedshift(c) {
+  const text = `${c.subject}\n${c.body || ""}`;
+  if (!/redshift/i.test(text)) return null;
+  const inSubject = /\bz\s*[=~≈∼]\s*(\d+(?:\.\d+)?)/.exec(c.subject);
+  const nearWord = /redshift[^.\n]{0,60}?(?:z\s*[=~≈∼]\s*|of\s+)(\d\.\d{1,4})/i.exec(text);
+  const match = inSubject || nearWord;
+  return match && +match[1] < 20 ? match[1] : null;
+}
+
+function circularTags(c) {
+  const facilities = [...new Set(FACILITIES.filter(([re]) => re.test(c.subject)).map(([, name]) => name))].slice(0, 3);
+  const types = RESULT_TYPES.filter(([re]) => re.test(c.subject)).map(([, name, cls]) => ({ name, cls }));
+  return { facilities, types, z: findRedshift(c) };
+}
+
 function renderCirculars() {
-  const circulars = record.circulars || [];
-  document.getElementById("circ-hint").textContent = circulars.length ? `${circulars.length} matched` : "";
-  document.getElementById("circulars").innerHTML = circulars.length ? circulars.map((c) => `
+  const circulars = [...(record.circulars || [])].sort((a, b) => Date.parse(a.published) - Date.parse(b.published));
+  document.getElementById("circ-hint").textContent = circulars.length ? `${circulars.length} matched · oldest first` : "";
+  const tagged = circulars.map((c) => ({ c, tags: circularTags(c) }));
+  document.getElementById("circulars").innerHTML = circulars.length ? tagged.map(({ c, tags }) => {
+    const chips = [
+      ...tags.types.map((t) => `<span class="tag kind ${t.cls}">${t.cls === "z" && tags.z ? `z = ${esc(tags.z)}` : esc(t.name)}</span>`),
+      ...tags.facilities.map((f) => `<span class="tag">${esc(f)}</span>`),
+    ].join("");
+    return `
     <details>
-      <summary><span class="no">${c.id}</span><span class="subj">${esc(c.subject)}</span><span class="date">${fmtIST(c.published, "date")} · ${fmtIST(c.published, "time")}</span></summary>
+      <summary><span class="no">${c.id}</span><span class="subj">${esc(c.subject)}${chips ? `<span class="chips">${chips}</span>` : ""}</span><span class="date">${fmtIST(c.published, "date")} · ${fmtIST(c.published, "time")}</span></summary>
       <pre>${esc(c.body)}</pre>
       <p style="margin:-4px 0 14px;font-size:13px"><span class="muted">${esc(c.submitter)}</span> · <a href="${esc(c.url)}" target="_blank" rel="noopener">Open on gcn.nasa.gov ↗</a></p>
-    </details>`).join("") : `<div class="empty">No GCN Circular has quoted this trigger yet.</div>`;
+    </details>`;
+  }).join("") : `<div class="empty">No GCN Circular has quoted this trigger yet.</div>`;
+
+  // Highlights: redshift and who reported a counterpart.
+  const redshift = tagged.find(({ tags }) => tags.z);
+  const counterpart = tagged.filter(({ tags }) => tags.types.some((t) => t.cls === "cp"));
+  const bits = [];
+  if (redshift) bits.push(`<span class="tag kind z">z = ${esc(redshift.tags.z)}</span> ${esc(redshift.tags.facilities[0] || "")} · GCN ${redshift.c.id}`);
+  if (counterpart.length) {
+    const who = [...new Set(counterpart.flatMap(({ tags }) => tags.facilities))].slice(0, 4).join(", ");
+    bits.push(`<span class="tag kind cp">Counterpart</span> ${counterpart.length} Circular${counterpart.length > 1 ? "s" : ""}${who ? ` · ${esc(who)}` : ""}`);
+  }
+  const box = document.getElementById("circ-highlights");
+  box.hidden = !bits.length;
+  box.innerHTML = bits.map((b) => `<div>${b}</div>`).join("") + (circulars.length > 1 ? `<button class="btn small" id="circ-toggle" type="button">Expand all</button>` : "");
+  if (redshift) {
+    const meta = document.getElementById("ev-meta");
+    if (!meta.querySelector(".kind.z")) meta.insertAdjacentHTML("beforeend", `<span class="tag kind z" title="From GCN ${redshift.c.id}">z = ${esc(redshift.tags.z)}</span>`);
+  }
+  const toggle = document.getElementById("circ-toggle");
+  if (toggle) toggle.addEventListener("click", () => {
+    const all = document.querySelectorAll("#circulars details"), open = [...all].some((d) => !d.open);
+    all.forEach((d) => { d.open = open; });
+    toggle.textContent = open ? "Collapse all" : "Expand all";
+  });
 }
 
 function renderImages() {
@@ -584,18 +756,22 @@ function renderImages() {
 function renderLinks() {
   const best = bestPosition();
   const links = [];
-  if (record.event_name) links.push([`GCN Circulars for ${record.event_name}`, `https://gcn.nasa.gov/circulars?query=${encodeURIComponent(record.event_name)}`]);
   if (best.ra !== null && best.ra !== undefined) {
-    const radiusArcmin = Math.min(60, Math.max(1, (best.radius_arcsec || 60) / 60));
-    links.push(["Aladin Lite", `https://aladin.cds.unistra.fr/AladinLite/?target=${best.ra}%20${best.dec}&fov=${Math.max(0.05, (best.radius_arcsec || 60) / 3600 * 3).toFixed(3)}`]);
-    links.push(["Legacy Survey viewer", `https://www.legacysurvey.org/viewer?ra=${best.ra}&dec=${best.dec}&layer=ls-dr10&zoom=${best.radius_arcsec && best.radius_arcsec < 120 ? 15 : 11}`]);
-    links.push([`SIMBAD within ${radiusArcmin.toFixed(radiusArcmin < 10 ? 1 : 0)}′`, `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${best.ra}+${best.dec}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`]);
+    const r = best.radius_arcsec || 60;
+    const radiusArcmin = Math.min(60, Math.max(1, r / 60));
+    const coord = `${best.ra.toFixed(5)}%20${best.dec >= 0 ? "%2B" : ""}${best.dec.toFixed(5)}`;
+    links.push(["Aladin Lite", `https://aladin.cds.unistra.fr/AladinLite/?target=${coord}&fov=${Math.min(180, Math.max(0.05, r / 3600 * 3)).toFixed(3)}`]);
+    links.push(["Legacy Survey", `https://www.legacysurvey.org/viewer?ra=${best.ra}&dec=${best.dec}&layer=ls-dr10&zoom=${r < 120 ? 15 : r < 1200 ? 12 : 8}&mark=${best.ra},${best.dec}`]);
+    if (best.dec > -30) links.push(["Pan-STARRS1", `https://ps1images.stsci.edu/cgi-bin/ps1cutouts?pos=${coord}&filter=color&filetypes=stack&size=${Math.round(Math.min(2400, Math.max(240, (2.5 * r) / 0.25)))}`]);
+    links.push(["SIMBAD", `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${coord}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`]);
+    links.push(["NED", `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&coordinates=${best.ra.toFixed(5)}d%20${best.dec.toFixed(5)}d&radius=${radiusArcmin.toFixed(2)}&in_csys=Equatorial&in_equinox=J2000`]);
   }
+  if (record.event_name) links.push(["GCN Circulars", `https://gcn.nasa.gov/circulars?query=${encodeURIComponent(record.event_name)}`]);
   for (const alias of record.aliases || []) {
-    if (/^bn\d{9}$/.test(alias)) links.push([`Fermi GBM data ${alias}`, `https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm/triggers/20${alias.slice(2, 4)}/${alias}/`]);
+    if (/^bn\d{9}$/.test(alias)) links.push([`Fermi GBM data`, `https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm/triggers/20${alias.slice(2, 4)}/${alias}/`]);
   }
   links.push(["Raw data (JSON)", `data/events/${encodeURIComponent(record.id)}.json`]);
-  document.getElementById("links").innerHTML = links.map(([label, url]) => `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>`).join("");
+  document.getElementById("links").innerHTML = links.map(([label, url]) => `<a class="btn small" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>`).join("");
 }
 
 async function main() {
@@ -616,6 +792,7 @@ async function main() {
   document.getElementById("content").hidden = false;
   renderHead();
   renderFacts();
+  renderTriage();
   renderChart();
   renderTimeline();
   renderCirculars();

@@ -40,13 +40,20 @@
       </section>
 
       <section class="card facts" id="facts"></section>
+      <div class="quick-links" id="links"></div>
+
+      <section class="card" id="triage-card">
+        <header><h2>Which DOT instrument?</h2><span class="hint" id="triage-hint"></span></header>
+        <div class="body"><div class="triage" id="triage"></div></div>
+      </section>
 
       <div class="two">
         <section class="card">
           <header><h2>Visibility from DOT</h2><span class="hint" id="vis-hint"></span></header>
           <div class="body">
-            <div style="position:relative" id="chart-wrap"><svg class="chart" id="chart" viewBox="0 0 920 380" role="img" aria-label="Altitude of the target and the Moon through the night"></svg></div>
-            <div class="chart-legend"><span class="l-target">Target</span><span class="l-moon">Moon</span><span class="l-limit" id="limit-label">DOT limit</span><span class="l-window">DOT window</span><span class="l-spread" id="spread-legend" hidden>Altitude range of the error circle</span></div>
+            <div style="position:relative" id="chart-wrap"><svg class="chart" id="chart" viewBox="0 0 920 470" role="img" aria-label="Altitude of the target and the Moon through the night"></svg></div>
+            <div class="chart-legend"><span class="l-target">Target</span><span class="l-moon">Moon</span><span class="l-limit" id="limit-label">DOT limit</span><span class="l-window">DOT window</span><span class="l-spread" id="spread-legend" hidden>Altitude range of the error circle</span><span class="l-keyhole">Zenith limit 86°</span><span class="l-sep">Moon distance</span></div>
+            <div class="vis-stats" id="vis-stats"></div>
             <ul class="windows" id="windows"></ul>
           </div>
         </section>
@@ -123,7 +130,10 @@
         </section>
         <section class="card">
           <header><h2>GCN Circulars</h2><span class="hint" id="circ-hint"></span></header>
-          <div class="body circulars" id="circulars"></div>
+          <div class="body">
+            <div class="circ-highlights" id="circ-highlights" hidden></div>
+            <div class="circulars" id="circulars"></div>
+          </div>
         </section>
       </div>
 
@@ -132,14 +142,10 @@
         <div class="body"><div class="gallery" id="gallery"></div></div>
       </section>
 
-      <section class="card" style="margin-top:18px">
-        <header><h2>Links</h2></header>
-        <div class="body"><div class="links" id="links"></div></div>
-      </section>
     </div>
   </main>
 
-  <footer class="site"><div class="wrap"><span>DOT GRB Alerts · ARIES Nainital</span><span id="updated"></span></div></footer>
+  <footer class="site"><div class="wrap"><span>DOT GRB Alerts · ARIES Nainital</span><span>Instrument triage, Moon-distance and zenith-limit ideas from Yash's <a href="https://github.com/Yashandyash30/dot-transient-monitor" target="_blank" rel="noopener">DOT Transient Monitor</a></span><span id="updated"></span></div></footer>
 
   <script src="assets/common.js"></script>
   <script src="assets/event.js"></script>
