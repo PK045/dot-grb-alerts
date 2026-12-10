@@ -564,3 +564,122 @@ async function copyText(text, button) {
     if (button) { button.classList.add("done"); button.title = "Copied"; setTimeout(() => { button.classList.remove("done"); button.title = "Copy coordinates"; }, 1200); }
   } catch { /* clipboard unavailable (non-HTTPS preview) */ }
 }
+
+/* ---------------- DOT instruments ---------------- */
+// Fields of view as used by the DOT Transient Monitor (github.com/Yashandyash30/dot-transient-monitor).
+const DOT_INSTRUMENTS = [
+  { name: "4K×4K Imager", fov: 6.5, use: "Optical imaging" },
+  { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy" },
+  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR spectroscopy", slit: true },
+  { name: "TIRCAM2", fov: 1.44, use: "NIR imaging" },
+];
+
+function fmtArcmin(value) { return value >= 120 ? `${(value / 60).toFixed(1)}°` : `${value < 20 ? value.toFixed(1) : value.toFixed(0)}′`; }
+
+function triageInstrument(inst, radiusArcsec) {
+  if (!radiusArcsec) return { cls: "unknown", label: "Radius unquoted", note: "No error radius was reported for this position." };
+  const r = radiusArcsec / 60, d = 2 * r;
+  if (inst.slit && r > 0.5) {
+    return { cls: "wait", label: "Needs optical ID", note: `Error radius ${fmtArcmin(r)} is larger than the ${fmtArcmin(inst.fov)} slit-viewer; point it once a counterpart is known.` };
+  }
+  if (d <= 0.8 * inst.fov) return { cls: "fit", label: "One pointing", note: `The ${fmtArcmin(d)} error circle fits inside the ${fmtArcmin(inst.fov)} field.` };
+  if (d <= inst.fov) return { cls: "fit", label: "Tight fit", note: `The ${fmtArcmin(d)} error circle just fits the ${fmtArcmin(inst.fov)} field; its edge may be cut.` };
+  const n = Math.ceil(d / (0.9 * inst.fov)), tiles = n * n;
+  if (n <= 4) return { cls: "mosaic", label: `${n}×${n} mosaic`, note: `About ${tiles} pointings of ${fmtArcmin(inst.fov)} with 10% overlap cover the ${fmtArcmin(d)} circle.` };
+  return { cls: "large", label: "Too large", note: `The ${fmtArcmin(d)} circle would need ${tiles > 1000 ? "thousands of" : `about ${tiles}`} pointings; wait for a sharper position.` };
+}
+
+/* Best imaging verdict for an error circle: the instrument that needs the fewest pointings. */
+function bestImagingVerdict(radiusArcsec) {
+  const score = (t) => t.label === "One pointing" ? 0 : t.label === "Tight fit" ? 1
+    : t.cls === "mosaic" ? 1 + Number(t.label[0]) : t.cls === "large" ? 50 : 99;
+  let best = null;
+  for (const inst of DOT_INSTRUMENTS.filter((i) => !i.slit)) {
+    const t = triageInstrument(inst, radiusArcsec);
+    if (!best || score(t) < score(best.t)) best = { inst, t };
+  }
+  return best;
+}
+
+/* A target through one night's dark time: windows above minAlt, best moment, Moon at that moment. */
+function darkTrack(ra, dec, start, end, minAlt = 30, stepMinutes = 5) {
+  const windows = [];
+  let open = null, best = null;
+  for (let t = start; t <= end; t += stepMinutes * 60000) {
+    const alt = altitudeJ2000(ra, dec, new Date(t));
+    const ok = alt >= minAlt;
+    if (ok && open === null) open = t;
+    if (open !== null && (!ok || t + stepMinutes * 60000 > end)) { windows.push([open, ok ? t : t - stepMinutes * 60000]); open = null; }
+    if (!best || alt > best.alt) best = { t, alt };
+  }
+  const usable = windows.filter(([a, b]) => b - a >= 10 * 60000);
+  let moonSep = null, moonUp = false;
+  if (best) {
+    const when = new Date(best.t), moon = moonPosition(when);
+    moonSep = angularDistance(ra, dec, moon.ra, moon.dec);
+    moonUp = moonAltitude(when) > 0;
+  }
+  const minutes = usable.reduce((sum, [a, b]) => sum + (b - a) / 60000, 0);
+  return { windows: usable, minutes, best, moonSep, moonUp };
+}
+
+/* Gnomonic (tangent-plane) offset: xi east, eta north, both in degrees, from (ra0, dec0). */
+function tangentToSky(ra0, dec0, xi, eta) {
+  const x = xi * DEG, y = eta * DEG, d0 = dec0 * DEG;
+  const dra = Math.atan2(x, Math.cos(d0) - y * Math.sin(d0));
+  const dec = Math.atan(((Math.sin(d0) + y * Math.cos(d0)) * Math.cos(dra)) / (Math.cos(d0) - y * Math.sin(d0)));
+  return [wrap360(ra0 + dra / DEG), dec / DEG];
+}
+
+/* Rotate an (east, north) offset by a position angle measured from north through east. */
+function rotatePA(east, north, pa) {
+  const p = pa * DEG;
+  return [east * Math.cos(p) + north * Math.sin(p), -east * Math.sin(p) + north * Math.cos(p)];
+}
+
+/* ---------------- URL state and live updates ---------------- */
+function urlParams() { return new URLSearchParams(location.search); }
+
+/* Merge values into the address bar without reloading; empty values are removed. */
+function setUrlParams(values) {
+  const params = urlParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value === null || value === undefined || value === "") params.delete(key); else params.set(key, value);
+  }
+  const query = params.toString();
+  history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+}
+
+/* Poll a JSON file every `seconds` while the tab is visible, and at once when it comes back. */
+function pollJSON(url, seconds, onData) {
+  let timer = null;
+  const tick = async () => {
+    clearTimeout(timer);
+    if (!document.hidden) {
+      try { onData(await fetchJSON(url)); } catch { /* offline or mid-publish: try again later */ }
+    }
+    timer = setTimeout(tick, seconds * 1000);
+  };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  timer = setTimeout(tick, seconds * 1000);
+}
+
+/* A dismissible banner fixed at the bottom of the page. */
+function showBanner(html, { action = null, actionLabel = "", id = "live-banner" } = {}) {
+  let node = document.getElementById(id);
+  if (!node) {
+    node = document.createElement("div");
+    node.id = id; node.className = "live-banner"; node.setAttribute("role", "status");
+    document.body.appendChild(node);
+  }
+  node.innerHTML = `<span class="pulse-dot"></span><span class="msg">${html}</span>${action ? `<button class="btn small primary" type="button">${esc(actionLabel)}</button>` : ""}<button class="icon-btn close" type="button" aria-label="Dismiss">✕</button>`;
+  if (action) node.querySelector(".primary").onclick = action;
+  node.querySelector(".close").onclick = () => node.remove();
+  node.hidden = false;
+  return node;
+}
+
+function setTitleCount(count) {
+  const base = document.title.replace(/^\(\d+\) /, "");
+  document.title = count ? `(${count}) ${base}` : base;
+}

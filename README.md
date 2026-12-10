@@ -9,11 +9,13 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 **Home page**
 - **Devasthal right now:** sky phase (day, twilight or night), local and sidereal time, and when dark time starts or ends.
 - **Tonight at Devasthal:** a night bar from sunset to sunrise, civil, nautical and astronomical twilight times, dark and Moon-free hours, and the Moon's phase, rise and set.
+- **Tonight's plan:** every recent trigger DOT can reach tonight, in order of rising, with its window, best time and altitude, Moon distance and DOT imaging verdict. You can download it as CSV or print it for the night observer.
 - **Sky map:** the whole sky with the region DOT can reach (Sun below −18°, target above 30°). Every trigger is plotted, and a slider moves through the night.
-- **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can filter the list and scroll through it.
+- **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can search by GRB name, trigger ID, alias or date (`/` focuses the search), filter the list and scroll through it. The search and filters are kept in the address, so a filtered list can be shared.
 
 **Trigger pages** (click any trigger)
 - The best position, error radius, trigger time and detecting missions, plus quick links to Aladin Lite, Legacy Survey, Pan-STARRS1, SIMBAD, NED and GCN.
+- **Burst timeline:** notices, sharper positions, the DOT alert, Circulars and DOT windows on one log-time axis from T0. Click a Circular's dot to open it.
 - **Which DOT instrument?** For the current error circle, each instrument (4K×4K Imager, ADFOSC, TANSPEC, TIRCAM2) is rated as one pointing, tight fit, mosaic, too large, or needs an optical ID.
 - **Visibility from DOT:**
   - altitude and airmass through the night, with the 30° limit and the 86° zenith limit;
@@ -21,11 +23,14 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
   - transit, current altitude, highest point while dark and closest Moon.
 - **Sky view:**
   - *Sky context* shows the error region against the sky DOT can reach, on any night you pick. It is useful for large Fermi/GBM circles.
-  - *Survey images* shows DSS, Pan-STARRS, Legacy Survey and 2MASS through Aladin Lite.
+  - *Survey images* shows DSS, Pan-STARRS, Legacy Survey and 2MASS through Aladin Lite. The chosen instrument's field (or the mosaic from the triage card) is drawn on the images at any position angle.
+- **Copy link** saves the view in the address: night, time, sky tab, zoom and instrument field. For example, `event.html?id=…&view=context&night=2026-12-12&t=0215` opens that trigger at 02:15 IST on the night of 12 Dec.
 - **Position history:** every notice and refinement, with how much sharper each position became.
 - **GCN Circulars:** Circulars that quote the trigger or its GRB/EP name, with the full text. Tags mark counterparts, redshifts, upper limits, X-ray and radio results, and the facilities involved.
 
 All sky calculations on the page run in your browser. The trigger night's numbers come from the observer (astropy/astroplan), and the browser's figures agree with them to about a minute.
+
+Open pages check for new data every minute. A banner announces a new trigger, position or Circular, and the tab title shows a count.
 
 ## How it updates
 
@@ -53,4 +58,4 @@ The JSON files are public and can be used directly, e.g. `data/events.json`.
 
 - Alert data: [NASA GCN](https://gcn.nasa.gov/) notices (Fermi, Swift, SVOM, Einstein Probe, INTEGRAL) and GCN Circulars.
 - Sky images: [Aladin Lite](https://aladin.cds.unistra.fr/) (CDS), DSS, Pan-STARRS, DESI Legacy Surveys, 2MASS.
-- Yash's [DOT Transient Monitor](https://github.com/Yashandyash30/dot-transient-monitor) (MIT licence) inspired the instrument triage, the zenith limit, the Moon-distance panel, the quick links and the Circular tags.
+- Yash's [DOT Transient Monitor](https://github.com/Yashandyash30/dot-transient-monitor) (MIT licence) inspired the instrument triage, the zenith limit, the Moon-distance panel, the quick links, the Circular tags and the instrument field overlay.

@@ -8,6 +8,34 @@ const KIND_LABEL = {
 };
 let record = null;
 let minAlt = 30;
+// What the address bar remembers: night, time, sky tab, zoom and instrument field.
+const view = { night: "", t: "", tab: "", zoom: "", inst: null, pa: 0, mosaic: null };
+
+function readViewParams() {
+  const p = urlParams();
+  view.night = /^\d{4}-\d{2}-\d{2}$/.test(p.get("night") || "") ? p.get("night") : "";
+  view.t = /^\d{2}:?\d{2}$/.test(p.get("t") || "") ? p.get("t").replace(":", "") : "";
+  view.tab = ["context", "images"].includes(p.get("view")) ? p.get("view") : "";
+  view.zoom = ["region", "wide", "all"].includes(p.get("zoom")) ? p.get("zoom") : "";
+  view.inst = p.has("inst") ? p.get("inst") : null;
+  view.pa = Number(p.get("pa")) || 0;
+  view.mosaic = p.has("mosaic") ? p.get("mosaic") === "1" : null;
+}
+
+let urlTimer = null, urlPending = {};
+function rememberView(values) {
+  Object.assign(urlPending, values);
+  clearTimeout(urlTimer);
+  // Browsers limit how often the URL may change, so batch the updates.
+  urlTimer = setTimeout(() => { setUrlParams(urlPending); urlPending = {}; }, 250);
+}
+
+/* "0230" on the night of dateStr: times before noon belong to the next calendar day. */
+function nightTimeMs(dateStr, hhmm) {
+  const h = Number(hhmm.slice(0, 2)), m = Number(hhmm.slice(2, 4));
+  const day = h < 12 ? shiftDateString(dateStr, 1) : dateStr;
+  return Date.parse(`${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
+}
 
 function bestPosition() { return record.best || {}; }
 
@@ -69,29 +97,6 @@ function renderFacts() {
 }
 
 /* ---------------- instrument triage ---------------- */
-// Fields of view as used by the DOT Transient Monitor (github.com/Yashandyash30/dot-transient-monitor).
-const DOT_INSTRUMENTS = [
-  { name: "4K×4K Imager", fov: 6.5, use: "Optical imaging" },
-  { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy" },
-  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR spectroscopy", slit: true },
-  { name: "TIRCAM2", fov: 1.44, use: "NIR imaging" },
-];
-
-function fmtArcmin(value) { return value >= 120 ? `${(value / 60).toFixed(1)}°` : `${value < 20 ? value.toFixed(1) : value.toFixed(0)}′`; }
-
-function triageInstrument(inst, radiusArcsec) {
-  if (!radiusArcsec) return { cls: "unknown", label: "Radius unquoted", note: "No error radius was reported for this position." };
-  const r = radiusArcsec / 60, d = 2 * r;
-  if (inst.slit && r > 0.5) {
-    return { cls: "wait", label: "Needs optical ID", note: `Error radius ${fmtArcmin(r)} is larger than the ${fmtArcmin(inst.fov)} slit-viewer; point it once a counterpart is known.` };
-  }
-  if (d <= 0.8 * inst.fov) return { cls: "fit", label: "One pointing", note: `The ${fmtArcmin(d)} error circle fits inside the ${fmtArcmin(inst.fov)} field.` };
-  if (d <= inst.fov) return { cls: "fit", label: "Tight fit", note: `The ${fmtArcmin(d)} error circle just fits the ${fmtArcmin(inst.fov)} field; its edge may be cut.` };
-  const n = Math.ceil(d / (0.9 * inst.fov)), tiles = n * n;
-  if (n <= 4) return { cls: "mosaic", label: `${n}×${n} mosaic`, note: `About ${tiles} pointings of ${fmtArcmin(inst.fov)} with 10% overlap cover the ${fmtArcmin(d)} circle.` };
-  return { cls: "large", label: "Too large", note: `The ${fmtArcmin(d)} circle would need ${tiles > 1000 ? "thousands of" : `about ${tiles}`} pointings; wait for a sharper position.` };
-}
-
 function renderTriage() {
   const best = bestPosition();
   if (best.ra === null || best.ra === undefined) { document.getElementById("triage-card").hidden = true; return; }
@@ -342,7 +347,8 @@ async function renderAladin() {
     return;
   }
   const radiusDeg = (best.radius_arcsec || 30) / 3600;
-  const fov = Math.min(180, Math.max(4 / 60, radiusDeg * 3.2));
+  const field = setupFovControls();
+  const fov = Math.min(180, Math.max(4 / 60, radiusDeg * 3.2, field ? field.extent * 1.35 : 0));
   const survey = document.getElementById("survey");
   survey.value = fov > 8 ? "P/Mellinger/color" : "P/DSS2/color";
   try {
@@ -393,8 +399,71 @@ async function renderAladin() {
     holdFov(current);
   });
   document.getElementById("recenter").addEventListener("click", () => { aladin.gotoRaDec(best.ra, best.dec); touched = false; holdFov(fov); });
+  sky.aladin = aladin;
+  sky.fieldOverlay = A.graphicOverlay({ lineWidth: 2 });
+  aladin.addOverlay(sky.fieldOverlay);
+  sky.holdFov = (value) => { touched = false; holdFov(value); };
   document.getElementById("aladin-legend").innerHTML =
     `<span><i style="background:${colors.best}"></i>Best position (${esc(fmtRadius(best.radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Earlier positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`;
+  drawField(false);
+}
+
+/* Instrument field of view (and mosaic) drawn on the survey images. */
+const sky = { aladin: null, fieldOverlay: null, holdFov: null };
+const FIELD_COLOR = "#ffd166";
+
+function selectedField() {
+  const inst = DOT_INSTRUMENTS.find((i) => i.name === document.getElementById("fov-inst").value);
+  if (!inst) return null;
+  const t = triageInstrument(inst, bestPosition().radius_arcsec);
+  const d = 2 * (bestPosition().radius_arcsec || 0) / 60;
+  const n = t.cls === "mosaic" ? Math.ceil(d / (0.9 * inst.fov)) : 1;
+  const mosaic = document.getElementById("fov-mosaic").checked && n > 1;
+  const pa = ((Number(document.getElementById("fov-pa").value) || 0) % 360 + 360) % 360;
+  const tiles = mosaic ? n : 1;
+  return { inst, t, n, mosaic, pa, extent: ((tiles - 1) * 0.9 * inst.fov + inst.fov) * Math.SQRT2 / 60 };
+}
+
+/* Fill the controls from the link or the triage, and return the field to draw first. */
+function setupFovControls() {
+  const select = document.getElementById("fov-inst");
+  select.insertAdjacentHTML("beforeend", DOT_INSTRUMENTS.map((i) => `<option>${esc(i.name)}</option>`).join(""));
+  const best = bestPosition(), pick = bestImagingVerdict(best.radius_arcsec);
+  const suggested = pick && (pick.t.cls === "fit" || pick.t.cls === "mosaic") ? pick.inst.name : "";
+  select.value = view.inst !== null && (view.inst === "" || DOT_INSTRUMENTS.some((i) => i.name === view.inst)) ? view.inst : suggested;
+  document.getElementById("fov-pa").value = view.pa;
+  document.getElementById("fov-mosaic").checked = view.mosaic !== null ? view.mosaic : true;
+  const changed = () => { drawField(true); const f = selectedField();
+    rememberView({ inst: select.value === suggested ? null : select.value, pa: f && f.pa ? f.pa : "", mosaic: document.getElementById("fov-mosaic").checked ? "" : "0" }); };
+  select.addEventListener("change", changed);
+  document.getElementById("fov-pa").addEventListener("input", changed);
+  document.getElementById("fov-mosaic").addEventListener("change", changed);
+  return selectedField();
+}
+
+function drawField(refit) {
+  if (!sky.aladin) return;
+  sky.fieldOverlay.removeAll();
+  const best = bestPosition(), field = selectedField();
+  document.getElementById("fov-mosaic").disabled = !field || field.n <= 1;
+  const legend = document.getElementById("field-legend");
+  if (legend) legend.remove();
+  if (!field) return;
+  const half = field.inst.fov / 120, step = 0.9 * field.inst.fov / 60, tiles = field.mosaic ? field.n : 1;
+  const square = (cx, cy) => [[-half, -half], [half, -half], [half, half], [-half, half]].map(([e, n]) => {
+    const [x, y] = rotatePA(cx + e, cy + n, field.pa);
+    return tangentToSky(best.ra, best.dec, x, y);
+  });
+  for (let i = 0; i < tiles; i++) {
+    for (let j = 0; j < tiles; j++) {
+      const cx = (i - (tiles - 1) / 2) * step, cy = (j - (tiles - 1) / 2) * step;
+      sky.fieldOverlay.add(A.polygon(square(cx, cy), { color: FIELD_COLOR, lineWidth: tiles > 1 ? 1.4 : 2 }));
+    }
+  }
+  const what = tiles > 1 ? `${tiles}×${tiles} mosaic of ${field.inst.name} fields` : `${field.inst.name} field`;
+  document.getElementById("aladin-legend").insertAdjacentHTML("beforeend",
+    `<span id="field-legend"><i style="background:${FIELD_COLOR}"></i>${esc(what)} (${fmtArcmin(field.inst.fov)}${field.pa ? `, PA ${field.pa}°` : ""})</span>`);
+  if (refit && sky.aladin.getFov()[0] < field.extent * 1.2) sky.holdFov(Math.min(180, field.extent * 1.35));
 }
 
 /* ---------------- sky context (useful when the error region is large) ---------------- */
@@ -462,19 +531,23 @@ function setupContext() {
     button.addEventListener("click", () => setContextZoom(button.dataset.zoom));
   }
   ctx.slider = timeSlider(document.getElementById("ctx-time"), ctx.trigger.start, ctx.trigger.end, 5, (ms) => drawContextAt(new Date(ms)));
-  document.getElementById("ctx-now").onclick = () => ctx.slider.set(Date.now());
+  document.getElementById("ctx-time").addEventListener("input", () => {
+    ctx.userMoved = true;
+    rememberView({ t: fmtIST(new Date(ctx.slider.value()), "time").replace(":", "") });
+  });
+  document.getElementById("ctx-now").onclick = () => { ctx.userMoved = false; ctx.slider.set(Date.now()); rememberView({ t: "" }); };
   const input = document.getElementById("ctx-date");
   input.addEventListener("change", () => { if (input.value) loadNight(input.value); });
   document.getElementById("ctx-prev").onclick = () => loadNight(shiftDateString(ctx.date, -1));
   document.getElementById("ctx-next").onclick = () => loadNight(shiftDateString(ctx.date, 1));
   document.getElementById("ctx-trigger-night").onclick = () => loadNight(ctx.triggerDate);
   document.getElementById("ctx-tonight").onclick = () => loadNight(istDateString(currentNight().start + 6 * 3600000));
-  setContextZoom(radius >= LARGE_ERROR_DEG ? "region" : "wide", null);
-  loadNight(ctx.triggerDate);
+  setContextZoom(view.zoom || (radius >= LARGE_ERROR_DEG ? "region" : "wide"), null);
+  loadNight(view.night || ctx.triggerDate, view.t);
 }
 
 /* Switch the sky view (and the visibility chart) to the night that starts on dateStr (IST). */
-function loadNight(dateStr) {
+function loadNight(dateStr, hhmm = "") {
   const best = bestPosition(), radius = (best.radius_arcsec || 0) / 3600;
   const isTrigger = dateStr === ctx.triggerDate;
   const report = nightOfDate(dateStr);
@@ -498,10 +571,13 @@ function loadNight(dateStr) {
   renderShareChart(radius);
   renderChart(vis);
   ctx.slider.setRange(ctx.start, ctx.end);
-  // Start at now, or else the best moment: largest reachable share, then highest centre.
+  // Start at the linked time, else now, else the best moment: largest reachable share, then highest centre.
   const score = (p) => p[1] + p[2] / 1000;
   const peak = ctx.series.reduce((a, b) => (score(b) > score(a) ? b : a), ctx.series[0] || [ctx.start, 0, 0]);
-  ctx.slider.set(within ? now : peak[0]);
+  ctx.linkedTime = !!hhmm;
+  ctx.slider.set(hhmm ? nightTimeMs(dateStr, hhmm) : within ? now : peak[0]);
+  ctx.linkedTime = false;
+  rememberView({ night: isTrigger ? "" : dateStr, t: hhmm || (ctx.userMoved ? fmtIST(new Date(ctx.slider.value()), "time").replace(":", "") : "") });
 }
 
 function renderNightText(report, vis) {
@@ -523,6 +599,7 @@ function setContextZoom(zoom, at) {
   const view = zoom === "all" ? 180 : zoom === "wide" ? 60 : Math.max(6, Math.min(60, radius * 2.3));
   for (const button of document.querySelectorAll("#ctx-zoom button")) button.setAttribute("aria-pressed", String(button.dataset.zoom === zoom));
   ctx.zoom = zoom;
+  if (at !== null) rememberView({ zoom });
   ctx.proj = azimuthalProjection(640, 430, best.ra, best.dec, view);
   ctx.layer = createSkyCanvas(document.getElementById("ctx-canvas"), ctx.proj, { minAlt, region: radius > 0 ? { ra: best.ra, dec: best.dec, r: radius } : null });
   const parts = [skyGridSVG(ctx.proj, { step: gridStep(view) })];
@@ -548,6 +625,7 @@ function setContextZoom(zoom, at) {
 
 function drawContextAt(date) {
   if (!ctx.layer) return;
+  if (ctx.userMoved || ctx.linkedTime) rememberView({ t: fmtIST(date, "time").replace(":", "") });
   const { dark } = ctx.layer.render(date, ctx.colors);
   const best = bestPosition(), radius = (best.radius_arcsec || 0) / 3600;
   const isNow = Math.abs(date - Date.now()) < 3 * 60000;
@@ -614,6 +692,7 @@ function renderShareChart(radius) {
   const pick = (ev) => {
     const box = svg.getBoundingClientRect();
     const px = ((ev.clientX - box.left) / box.width) * W;
+    ctx.userMoved = true;
     ctx.slider.set(ctx.start + ((px - L) / pw) * (ctx.end - ctx.start));
   };
   let dragging = false;
@@ -625,11 +704,12 @@ function renderShareChart(radius) {
 /* ---------------- sky view tabs ---------------- */
 const shown = { context: false, aladin: false };
 
-function showSkyTab(name) {
+function showSkyTab(name, fromUser = false) {
   for (const tab of ["context", "aladin"]) {
     document.getElementById(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
     document.getElementById(`pane-${tab}`).hidden = tab !== name;
   }
+  if (fromUser) rememberView({ view: name === "context" ? "context" : "images" });
   if (shown[name]) return;
   shown[name] = true;
   if (name === "context") setupContext(); else renderAladin();
@@ -637,9 +717,124 @@ function showSkyTab(name) {
 
 function setupSkyTabs() {
   const radius = (bestPosition().radius_arcsec || 0) / 3600;
-  document.getElementById("tab-context").addEventListener("click", () => showSkyTab("context"));
-  document.getElementById("tab-aladin").addEventListener("click", () => showSkyTab("aladin"));
-  showSkyTab(radius >= LARGE_ERROR_DEG ? "context" : "aladin");
+  document.getElementById("tab-context").addEventListener("click", () => showSkyTab("context", true));
+  document.getElementById("tab-aladin").addEventListener("click", () => showSkyTab("aladin", true));
+  const linked = view.tab === "images" ? "aladin" : view.tab;
+  showSkyTab(linked || (view.night || view.t ? "context" : radius >= LARGE_ERROR_DEG ? "context" : "aladin"));
+}
+
+/* ---------------- burst timeline ---------------- */
+function renderBurstTimeline() {
+  const svg = document.getElementById("bt");
+  const t0 = Date.parse(record.trigger_time);
+  if (!isFinite(t0)) { document.getElementById("bt-card").hidden = true; return; }
+  const compact = document.getElementById("bt-wrap").clientWidth < 640;
+  const W = compact ? 560 : 1000, L = compact ? 70 : 92, R = compact ? 16 : 24, pw = W - L - R;
+  svg.setAttribute("viewBox", `0 0 ${W} 132`);
+  renderBurstTimeline.compact = compact;
+  const rows = { pos: 30, circ: 62, dot: 88 }, axis = 104;
+  const items = [];
+  let sharpest = null;
+  for (const p of record.positions || []) {
+    const t = Date.parse(p.time);
+    if (!isFinite(t)) continue;
+    let cls = "notice";
+    if (p.radius_arcsec && (!sharpest || p.radius_arcsec < sharpest.radius_arcsec * 0.95)) { if (sharpest) cls = "sharper"; sharpest = p; }
+    if (p.candidate) cls = "cand";
+    if (p.alerted || p.kind === "initial") cls = "alert";
+    const what = `${p.instrument} · ${KIND_LABEL[p.kind] || p.kind}${p.radius_arcsec ? ` · ${fmtRadius(p.radius_arcsec)}` : ""}`;
+    items.push({ t, row: "pos", cls, tip: what });
+  }
+  for (const c of record.circulars || []) {
+    const t = Date.parse(c.published);
+    if (isFinite(t)) items.push({ t, row: "circ", cls: "circ", tip: `GCN ${c.id} · ${c.subject}`, circ: c.id });
+  }
+  const windows = ((record.visibility || {}).windows || []).map(([a, b]) => [Date.parse(a), Date.parse(b)]).filter(([, b]) => b > t0);
+  const now = Date.now();
+  const last = Math.max(...items.map((i) => i.t), ...windows.map(([, b]) => b), t0 + 3600000);
+  const minS = 30, maxS = Math.max(86400, ((now - t0) < 30 * 86400000 ? Math.max(now, last) : last) - t0) / 1000 * 1.3;
+  const lx = (ms) => L + ((Math.log10(Math.max(minS, (ms - t0) / 1000)) - Math.log10(minS)) / (Math.log10(maxS) - Math.log10(minS))) * pw;
+  const parts = [];
+  for (const [name, y] of [["Notices", rows.pos], ["Circulars", rows.circ], ["DOT", rows.dot]]) {
+    parts.push(`<line class="bt-row" x1="${L}" x2="${L + pw}" y1="${y}" y2="${y}"/>`);
+    parts.push(`<text x="${L - 12}" y="${y + 4}" text-anchor="end" class="bt-label">${name}</text>`);
+  }
+  for (const [a, b] of windows) {
+    const x1 = lx(Math.max(a, t0 + minS * 1000)), x2 = lx(b);
+    parts.push(`<rect class="bt-win" x="${x1.toFixed(1)}" y="${rows.dot - 6}" width="${Math.max(3, x2 - x1).toFixed(1)}" height="12" rx="4" data-tip="${esc(`DOT window ${fmtIST(new Date(a), "date")} ${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")} IST`)}"/>`);
+  }
+  const ticks = [[60, "1 min"], [600, "10 min"], [3600, "1 h"], [6 * 3600, "6 h"], [86400, "1 day"], [3 * 86400, "3 days"], [10 * 86400, "10 days"], [30 * 86400, "30 days"], [100 * 86400, "100 days"]];
+  parts.push(`<line class="bt-axis" x1="${L}" x2="${L + pw}" y1="${axis}" y2="${axis}"/>`);
+  for (const [sec, label] of ticks) {
+    if (sec > maxS) break;
+    if (compact && (sec === 600 || sec === 6 * 3600 || sec === 3 * 86400)) continue;
+    const x = lx(t0 + sec * 1000);
+    parts.push(`<line class="bt-tick" x1="${x}" x2="${x}" y1="${rows.pos - 14}" y2="${axis + 4}"/><text x="${x}" y="${axis + 20}" text-anchor="middle" class="bt-label">${label}</text>`);
+  }
+  parts.push(`<path class="bt-t0" d="M${L},${axis - 7}l6,7l-6,7l-6,-7z"/><text x="${L}" y="${axis + 20}" text-anchor="middle" class="bt-label strong">T0</text>`);
+  if (now - t0 > minS * 1000 && (now - t0) / 1000 < maxS) {
+    const x = lx(now);
+    parts.push(`<line class="bt-now" x1="${x}" x2="${x}" y1="${rows.pos - 16}" y2="${axis}"/><text x="${x + 4}" y="${rows.pos - 18}" class="bt-label strong">now</text>`);
+  }
+  items.sort((a, b) => (a.cls === "notice") - (b.cls === "notice"));   // highlighted dots on top
+  for (const item of items.reverse()) {
+    const x = lx(item.t), r = item.cls === "notice" ? 4.5 : 6;
+    const tip = `T+${fmtDuration(item.t - t0)} · ${fmtIST(new Date(item.t), "date")} ${fmtIST(new Date(item.t), "time")} IST<br>${esc(item.tip)}`;
+    parts.push(`<circle class="bt-dot ${item.cls}" cx="${x.toFixed(1)}" cy="${rows[item.row]}" r="${r}" data-tip="${esc(tip)}"${item.circ ? ` data-circ="${item.circ}"` : ""}/>`);
+  }
+  svg.innerHTML = parts.join("");
+
+  const wrap = document.getElementById("bt-wrap");
+  let tip = wrap.querySelector(".tooltip");
+  if (!tip) { tip = document.createElement("div"); tip.className = "tooltip"; wrap.appendChild(tip); }
+  tip.hidden = true;
+  svg.onmouseover = (ev) => {
+    const text = ev.target.dataset && ev.target.dataset.tip;
+    if (!text) return;
+    const box = ev.target.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
+    tip.innerHTML = text;
+    tip.style.left = `${box.left - outer.left + box.width / 2}px`;
+    tip.style.top = `${box.top - outer.top}px`;
+    tip.hidden = false;
+  };
+  svg.onmouseout = (ev) => { if (ev.target.dataset?.tip) tip.hidden = true; };
+  svg.onclick = (ev) => {
+    const id = ev.target.dataset?.circ;
+    if (!id) return;
+    const node = document.getElementById(`circ-${id}`);
+    if (node) { node.open = true; node.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  };
+  const circ = (record.circulars || []).length;
+  document.getElementById("bt-hint").textContent =
+    `${(record.positions || []).length} positions · ${circ} Circular${circ === 1 ? "" : "s"}${sharpest ? ` · sharpest ${fmtRadius(sharpest.radius_arcsec)} at T+${fmtDuration(Date.parse(sharpest.time) - t0)}` : ""} · log time`;
+}
+
+/* ---------------- live updates and sharing ---------------- */
+function watchRecord() {
+  pollJSON(`data/events/${encodeURIComponent(record.id)}.json`, 60, (fresh) => {
+    if (!fresh || fresh.updated === record.updated) return;
+    const what = [];
+    const pos = (fresh.positions || []).length - (record.positions || []).length;
+    const circ = (fresh.circulars || []).length - (record.circulars || []).length;
+    if (pos > 0) what.push(`${pos} new position${pos > 1 ? "s" : ""}`);
+    if (circ > 0) what.push(`${circ} new Circular${circ > 1 ? "s" : ""}`);
+    if (fresh.status !== record.status) what.push(`status now “${STATUS[fresh.status]?.label || fresh.status}”`);
+    if (!what.length) what.push("updated data");
+    setTitleCount(Math.max(1, pos + circ));
+    showBanner(`<strong>${esc(fresh.event_name || fresh.name)}:</strong> ${esc(what.join(", "))}`, { action: () => location.reload(), actionLabel: "Reload" });
+  });
+}
+
+function setupCopyLink() {
+  const button = document.getElementById("copy-link");
+  button.addEventListener("click", async () => {
+    setUrlParams(urlPending); urlPending = {};
+    const url = location.href.replace(/#.*$/, "");
+    try { await navigator.clipboard.writeText(url); } catch { window.prompt("Copy this link", url); return; }
+    const label = button.querySelector("span");
+    label.textContent = "Copied"; button.classList.add("done");
+    setTimeout(() => { label.textContent = "Copy link"; button.classList.remove("done"); }, 1500);
+  });
 }
 
 /* ---------------- history, Circulars, images, links ---------------- */
@@ -713,7 +908,7 @@ function renderCirculars() {
       ...tags.facilities.map((f) => `<span class="tag">${esc(f)}</span>`),
     ].join("");
     return `
-    <details>
+    <details id="circ-${c.id}">
       <summary><span class="no">${c.id}</span><span class="subj">${esc(c.subject)}${chips ? `<span class="chips">${chips}</span>` : ""}</span><span class="date">${fmtIST(c.published, "date")} · ${fmtIST(c.published, "time")}</span></summary>
       <pre>${esc(c.body)}</pre>
       <p style="margin:-4px 0 14px;font-size:13px"><span class="muted">${esc(c.submitter)}</span> · <a href="${esc(c.url)}" target="_blank" rel="noopener">Open on gcn.nasa.gov ↗</a></p>
@@ -788,11 +983,13 @@ async function main() {
     return;
   }
   try { minAlt = (await fetchJSON("data/events.json")).min_alt || 30; } catch { /* default */ }
+  readViewParams();
   document.getElementById("loading").hidden = true;
   document.getElementById("content").hidden = false;
   renderHead();
   renderFacts();
   renderTriage();
+  renderBurstTimeline();
   renderChart();
   renderTimeline();
   renderCirculars();
@@ -801,6 +998,11 @@ async function main() {
   setFooterUpdated(record.updated);
   setInterval(renderLive, 30000);
   setupSkyTabs();
+  setupCopyLink();
+  watchRecord();
+  window.addEventListener("resize", () => {
+    if ((document.getElementById("bt-wrap").clientWidth < 640) !== renderBurstTimeline.compact) renderBurstTimeline();
+  });
 }
 
 main();

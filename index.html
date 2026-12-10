@@ -67,6 +67,29 @@
       <div class="card stat"><div class="value" id="stat-last">—</div><div class="label">Since the latest trigger</div></div>
     </section>
 
+    <section class="card plan" id="plan" style="margin-bottom:18px">
+      <header class="plan-head">
+        <span class="title"><h2>Tonight's plan</h2><span class="hint" id="plan-night">—</span></span>
+        <div class="plan-tools">
+          <label class="mini">Triggers from the last
+            <select id="plan-age" aria-label="Trigger age">
+              <option value="2">2 days</option>
+              <option value="7" selected>7 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label class="mini check"><input type="checkbox" id="plan-large"> Error circles over 1°</label>
+          <button class="btn small" id="plan-csv" type="button">Download CSV</button>
+          <button class="btn small" id="plan-print" type="button">Print</button>
+        </div>
+      </header>
+      <div class="body">
+        <p class="plan-print-title" id="plan-print-title"></p>
+        <div class="plan-window"><table class="plan-table" id="plan-table"></table></div>
+        <p class="plan-foot muted" id="plan-foot"></p>
+      </div>
+    </section>
+
     <section class="card" style="margin-bottom:18px">
       <header><h2>Open and upcoming DOT windows</h2><span class="hint">Updates every minute</span></header>
       <div class="body"><div class="upcoming-list" id="upcoming"></div></div>
@@ -136,7 +159,7 @@
         <p style="margin-top:0">The observer listens to NASA GCN Kafka notices from Fermi, Swift, SVOM, INTEGRAL and Einstein Probe. After a 15-minute refinement period it classifies the best position for the 3.6 m Devasthal Optical Telescope (29.36° N, 79.68° E, 2424 m): a window needs the Sun below −18° and the target at least <span class="min-alt">30</span>° above the horizon, in the current or next night.</p>
         <p>Fermi, SVOM and Einstein Probe events keep collecting sharper positions for 72 hours from trigger. GCN Circulars are attached only when they quote the trigger ID (or a mission alias), or carry the GRB name learned from such a Circular.</p>
         <p>Sky images: <a href="https://aladin.cds.unistra.fr/" target="_blank" rel="noopener">Aladin Lite</a> (CDS), DSS, Pan-STARRS and DESI Legacy Surveys. Alert data: <a href="https://gcn.nasa.gov/" target="_blank" rel="noopener">NASA GCN</a>.</p>
-        <p style="margin-bottom:0">Thanks to Yash for his <a href="https://github.com/Yashandyash30/dot-transient-monitor" target="_blank" rel="noopener">DOT Transient Monitor</a> (MIT licence): the DOT instrument fields of view and triage rules, the 86° zenith limit, the Moon-distance panel, the survey quick links and the Circular tags on trigger pages follow his design.</p>
+        <p style="margin-bottom:0">Thanks to Yash for his <a href="https://github.com/Yashandyash30/dot-transient-monitor" target="_blank" rel="noopener">DOT Transient Monitor</a> (MIT licence): the DOT instrument fields of view and triage rules, the 86° zenith limit, the Moon-distance panel, the survey quick links, the Circular tags and the instrument field overlay on trigger pages follow his design.</p>
       </div>
     </section>
   </main>

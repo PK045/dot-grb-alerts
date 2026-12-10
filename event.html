@@ -36,11 +36,27 @@
           <div id="ev-status"></div>
           <div class="countdown" id="ev-countdown"></div>
           <div class="muted" id="ev-countdown-sub"></div>
+          <button class="btn small share" id="copy-link" type="button" title="Copy a link to this view: night, time, tab and instrument field"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0L2.7 9.1a3 3 0 0 0 4.2 4.2l.9-.9"/></svg><span>Copy link</span></button>
         </div>
       </section>
 
       <section class="card facts" id="facts"></section>
       <div class="quick-links" id="links"></div>
+
+      <section class="card" id="bt-card">
+        <header><h2>Burst timeline</h2><span class="hint" id="bt-hint">Time since trigger · log scale</span></header>
+        <div class="body">
+          <div class="bt-wrap" id="bt-wrap"><svg class="burst-timeline" id="bt" viewBox="0 0 1000 132" role="img" aria-label="Notices, positions, Circulars and DOT windows after the trigger"></svg></div>
+          <div class="legend bt-legend">
+            <span><i class="bt-sw notice"></i>GCN notice</span>
+            <span><i class="bt-sw sharper"></i>Sharper position</span>
+            <span><i class="bt-sw alert"></i>DOT alert sent</span>
+            <span><i class="bt-sw cand"></i>Counterpart candidate</span>
+            <span><i class="bt-sw circ"></i>GCN Circular</span>
+            <span><i class="bt-sw win"></i>DOT window</span>
+          </div>
+        </div>
+      </section>
 
       <section class="card" id="triage-card">
         <header><h2>Which DOT instrument?</h2><span class="hint" id="triage-hint"></span></header>
@@ -114,6 +130,13 @@
                   <option value="P/Mellinger/color">Mellinger (wide)</option>
                 </select>
                 <button class="btn" id="recenter" type="button">Recentre</button>
+                <span class="fov-tools">
+                  <select id="fov-inst" aria-label="Instrument field to draw">
+                    <option value="">No instrument field</option>
+                  </select>
+                  <label class="mini">PA <input type="number" id="fov-pa" min="0" max="359" step="5" value="0" aria-label="Position angle in degrees, north through east">°</label>
+                  <label class="mini check"><input type="checkbox" id="fov-mosaic"> Mosaic</label>
+                </span>
                 <span class="hint">Aladin Lite · drag to pan, scroll to zoom</span>
               </div>
               <div id="aladin"></div>

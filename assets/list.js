@@ -1,7 +1,7 @@
 /* Trigger list, live sky panel, upcoming windows and sky map. */
 "use strict";
 
-const state = { events: [], query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
+const state = { events: [], aliasesById: {}, minAlt: 30, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
 const OBSERVABLE = new Set(["now", "later", "upcoming", "next"]);
 const STATUS_ORDER = { now: 0, later: 1, upcoming: 2, next: 3, none: 4, below: 5, pending: 6 };
 
@@ -201,6 +201,116 @@ function renderUpcoming(events) {
     </a>`).join("");
 }
 
+/* ---------------- tonight's plan ---------------- */
+const plan = { rows: [], skipped: [], night: null };
+
+function planNight() {
+  const report = currentNight();
+  const { evening, morning } = report.twilight.astronomical;
+  return { report, start: (evening || new Date(report.start + 6 * 3600000)).getTime(), end: (morning || new Date(report.end - 6 * 3600000)).getTime() };
+}
+
+function computePlan() {
+  const ageDays = Number(document.getElementById("plan-age").value);
+  const large = document.getElementById("plan-large").checked;
+  const night = planNight();
+  const now = Date.now();
+  const rows = [], skipped = [];
+  for (const e of state.events) {
+    if (e.ra === null || e.ra === undefined) continue;
+    if (now - Date.parse(e.trigger_time) > ageDays * 86400000) continue;
+    if (!large && (e.radius_arcsec || 0) > 3600) { skipped.push({ e, why: "error circle over 1°" }); continue; }
+    const track = darkTrack(e.ra, e.dec, night.start, night.end, state.minAlt);
+    if (!track.windows.length) {
+      skipped.push({ e, why: track.best && track.best.alt > 0 ? `peaks at ${track.best.alt.toFixed(0)}° while dark` : "below the horizon while dark" });
+      continue;
+    }
+    rows.push({ e, track, verdict: bestImagingVerdict(e.radius_arcsec) });
+  }
+  rows.sort((a, b) => a.track.windows[0][0] - b.track.windows[0][0] || b.track.minutes - a.track.minutes);
+  Object.assign(plan, { rows, skipped, night });
+}
+
+function planState(track, now = Date.now()) {
+  for (const [a, b] of track.windows) {
+    if (now >= a && now <= b) return { cls: "now live", text: `Up now · ${fmtDuration(b - now)} left` };
+    if (now < a) return { cls: "upcoming", text: `In ${fmtDuration(a - now)}` };
+  }
+  return { cls: "past", text: "Done for tonight" };
+}
+
+function renderPlan() {
+  if (!state.events.length) return;
+  computePlan();
+  const { rows, skipped, night } = plan;
+  const span = `${fmtIST(new Date(night.start), "time")}–${fmtIST(new Date(night.end), "time")} IST`;
+  document.getElementById("plan-night").textContent = `Night of ${fmtIST(new Date(night.start), "date")} · dark ${span}`;
+  document.getElementById("plan-print-title").textContent =
+    `DOT GRB plan · night of ${fmtIST(new Date(night.start), "date")} · dark ${span} · DOT limit ${state.minAlt}° · printed ${fmtIST(new Date())} IST`;
+  const airmass = (alt) => (1 / Math.sin(alt * DEG)).toFixed(2);
+  const table = document.getElementById("plan-table");
+  if (!rows.length) {
+    table.innerHTML = `<tbody><tr><td><div class="empty">No trigger from the last ${document.getElementById("plan-age").value} days rises above ${state.minAlt}° during tonight's dark time${document.getElementById("plan-age").value !== "30" ? " · try a longer span" : ""}.</div></td></tr></tbody>`;
+  } else {
+    table.innerHTML = `<thead><tr><th>#</th><th>Target</th><th>Error · DOT imaging</th><th>Window (IST)</th><th>Best</th><th>Moon</th><th>Tonight</th></tr></thead><tbody>` +
+      rows.map(({ e, track, verdict }, i) => {
+        const st = planState(track);
+        const windows = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
+        return `<tr data-id="${esc(e.id)}" tabindex="0">
+          <td class="num muted">${i + 1}</td>
+          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${esc(e.instrument)} · T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}</div></td>
+          <td><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub"><span class="verdict-chip ${verdict.t.cls}">${esc(verdict.t.cls === "large" ? "Too large to tile" : `${verdict.inst.name} · ${verdict.t.label.toLowerCase()}`)}</span></div></td>
+          <td class="num"><strong>${windows}</strong><div class="ev-sub">${fmtDuration(track.minutes * 60000)} above ${state.minAlt}°</div></td>
+          <td class="num">${fmtIST(new Date(track.best.t), "time")}<div class="ev-sub">${track.best.alt.toFixed(0)}° · airmass ${airmass(track.best.alt)}</div></td>
+          <td class="num">${track.moonSep.toFixed(0)}°<div class="ev-sub">${track.moonUp ? "Moon up" : "Moon down"}</div></td>
+          <td><span class="badge ${st.cls}">${esc(st.text)}</span></td>
+        </tr>`;
+      }).join("") + "</tbody>";
+  }
+  const ageDays = document.getElementById("plan-age").value;
+  const large = skipped.filter(({ why }) => why.startsWith("error circle")).length;
+  const low = skipped.length - large;
+  const skippedText = [large ? `${large} with error circles over 1° (tick the box to include them)` : "", low ? `${low} never above ${state.minAlt}° while dark` : ""].filter(Boolean).join(", ");
+  document.getElementById("plan-foot").innerHTML =
+    `${rows.length} trigger${rows.length === 1 ? "" : "s"} from the last ${ageDays} days ${rows.length === 1 ? "is" : "are"} above ${state.minAlt}° in dark time, listed in order of rising.${skippedText ? ` Not listed: ${skippedText}.` : ""} Computed in your browser for the current best positions.`;
+}
+
+function planCSV() {
+  const cols = ["rank", "name", "trigger_id", "mission", "trigger_utc", "ra_deg", "dec_deg", "ra_hms", "dec_dms", "error_arcmin",
+    "windows_ist", "minutes_above_limit", "best_time_ist", "best_alt_deg", "best_airmass", "moon_sep_deg", "dot_imaging", "page"];
+  const quote = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const base = location.href.replace(/[?#].*$/, "").replace(/index\.html$/, "");
+  const lines = [cols.join(",")];
+  plan.rows.forEach(({ e, track, verdict }, i) => {
+    lines.push([i + 1, e.event_name || e.name, e.trigger_id, e.instrument, e.trigger_time, e.ra.toFixed(5), e.dec.toFixed(5), fmtRA(e.ra), fmtDec(e.dec),
+      e.radius_arcsec ? (e.radius_arcsec / 60).toFixed(2) : "",
+      track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}-${fmtIST(new Date(b), "time")}`).join(" "),
+      Math.round(track.minutes), fmtIST(new Date(track.best.t), "time"), track.best.alt.toFixed(1), (1 / Math.sin(track.best.alt * DEG)).toFixed(2),
+      track.moonSep.toFixed(0), `${verdict.inst.name}: ${verdict.t.label}`, `${base}event.html?id=${encodeURIComponent(e.id)}`].map(quote).join(","));
+  });
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `dot-grb-plan-${istDateString(plan.night.start)}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function bindPlan() {
+  document.getElementById("plan-age").addEventListener("change", renderPlan);
+  document.getElementById("plan-large").addEventListener("change", renderPlan);
+  document.getElementById("plan-csv").addEventListener("click", planCSV);
+  document.getElementById("plan-print").addEventListener("click", () => {
+    document.body.classList.add("print-plan");
+    window.print();
+  });
+  window.addEventListener("afterprint", () => document.body.classList.remove("print-plan"));
+  const table = document.getElementById("plan-table");
+  const open = (ev) => { const row = ev.target.closest("tr[data-id]"); if (row) location.href = `event.html?id=${encodeURIComponent(row.dataset.id)}`; };
+  table.addEventListener("click", open);
+  table.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(ev); });
+}
+
 /* ---------------- sky map ---------------- */
 const mapState = { proj: null, layer: null, colors: null, minAlt: 30, slider: null, followNow: true };
 
@@ -209,26 +319,17 @@ function renderSkyMap(events, minAlt) {
   Object.assign(mapState, { proj, minAlt, colors: skyColors() });
   mapState.layer = createSkyCanvas(document.getElementById("skymap-canvas"), proj, { minAlt });
   const svg = document.getElementById("skymap");
-  const parts = [skyGridSVG(proj), `<g id="map-dynamic"></g>`];
-  const sorted = [...events].filter((e) => e.ra !== null && e.ra !== undefined).sort((a, b) => (b.radius_arcsec || 0) - (a.radius_arcsec || 0));
-  for (const event of sorted) {
-    const [x, y] = proj.forward(event.ra, event.dec);
-    const deg = (event.radius_arcsec || 0) / 3600;
-    const r = Math.min(13, 4.5 + Math.sqrt(deg) * 2.2);
-    const color = STATUS_COLOR[event.status] || STATUS_COLOR.pending;
-    parts.push(`<circle class="pt" data-id="${esc(event.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity=".6" stroke="${color}" stroke-width="1.2"/>`);
-  }
-  svg.innerHTML = parts.join("");
+  svg.innerHTML = `${skyGridSVG(proj)}<g id="map-points"></g><g id="map-dynamic"></g>`;
+  updateMapPoints(events);
   setupMapTime();
 
   const wrap = document.getElementById("skymap-wrap");
   const tip = document.createElement("div");
   tip.className = "tooltip"; tip.hidden = true; wrap.appendChild(tip);
-  const byId = Object.fromEntries(events.map((e) => [e.id, e]));
   svg.addEventListener("mouseover", (ev) => {
     const id = ev.target.dataset && ev.target.dataset.id;
     if (!id) return;
-    const event = byId[id], box = ev.target.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
+    const event = mapState.byId[id], box = ev.target.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
     tip.innerHTML = `<b>${esc(event.event_name || event.name)}</b>${esc(STATUS[event.status]?.label || "")} · ${esc(fmtRadius(event.radius_arcsec))}<br><span class="muted">${fmtIST(event.trigger_time)} IST · ${esc(mission(event.instrument))}</span>`;
     tip.style.left = `${box.left - outer.left + box.width / 2}px`;
     tip.style.top = `${box.top - outer.top}px`;
@@ -239,6 +340,19 @@ function renderSkyMap(events, minAlt) {
     const id = ev.target.dataset?.id;
     if (id) location.href = `event.html?id=${encodeURIComponent(id)}`;
   });
+}
+
+function updateMapPoints(events) {
+  const { proj } = mapState;
+  mapState.byId = Object.fromEntries(events.map((e) => [e.id, e]));
+  const sorted = [...events].filter((e) => e.ra !== null && e.ra !== undefined).sort((a, b) => (b.radius_arcsec || 0) - (a.radius_arcsec || 0));
+  document.getElementById("map-points").innerHTML = sorted.map((event) => {
+    const [x, y] = proj.forward(event.ra, event.dec);
+    const deg = (event.radius_arcsec || 0) / 3600;
+    const r = Math.min(13, 4.5 + Math.sqrt(deg) * 2.2);
+    const color = STATUS_COLOR[event.status] || STATUS_COLOR.pending;
+    return `<circle class="pt" data-id="${esc(event.id)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${color}" fill-opacity=".6" stroke="${color}" stroke-width="1.2"/>`;
+  }).join("");
 }
 
 /* The map's time slider spans tonight's dark time (falls back to the whole night). */
@@ -276,7 +390,9 @@ function matches(event) {
   if (state.status === "circ" && !event.circulars) return false;
   if (state.mission && mission(event.instrument) !== state.mission) return false;
   if (state.query) {
-    const haystack = [event.name, event.event_name, event.trigger_id, event.instrument, event.best_instrument, ...(event.detections || [])]
+    const day = event.trigger_time ? istDateString(Date.parse(event.trigger_time)) : "";
+    const haystack = [event.name, event.event_name, event.trigger_id, event.instrument, event.best_instrument, ...(event.detections || []),
+      ...(state.aliasesById[event.id] || []), day, day.slice(2).replace(/-/g, "")]
       .join(" ").toLowerCase().replace(/\s+/g, "");
     if (!haystack.includes(state.query.toLowerCase().replace(/\s+/g, ""))) return false;
   }
@@ -341,16 +457,33 @@ function renderListSummary(events) {
     : "";
 }
 
+function syncFilterUrl() {
+  setUrlParams({ q: state.query, status: state.status === "all" ? "" : state.status, mission: state.mission });
+}
+
+function setStatusFilter(value) {
+  state.status = value;
+  for (const chip of document.getElementById("status-filter").children) chip.setAttribute("aria-pressed", String(chip.dataset.status === value));
+}
+
 function bindTable() {
-  document.getElementById("q").addEventListener("input", (ev) => { state.query = ev.target.value.trim(); renderTable(); });
+  const params = urlParams();
+  const q = document.getElementById("q");
+  state.query = (params.get("q") || "").trim();
+  q.value = state.query;
+  if (["observable", "not", "circ"].includes(params.get("status"))) setStatusFilter(params.get("status"));
+  state.mission = params.get("mission") || "";
+  q.addEventListener("input", (ev) => { state.query = ev.target.value.trim(); renderTable(); syncFilterUrl(); });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { ev.preventDefault(); q.focus(); }
+  });
   document.getElementById("status-filter").addEventListener("click", (ev) => {
     const button = ev.target.closest("button");
     if (!button) return;
-    state.status = button.dataset.status;
-    for (const chip of ev.currentTarget.children) chip.setAttribute("aria-pressed", String(chip === button));
-    renderTable();
+    setStatusFilter(button.dataset.status);
+    renderTable(); syncFilterUrl();
   });
-  document.getElementById("mission").addEventListener("change", (ev) => { state.mission = ev.target.value; renderTable(); });
+  document.getElementById("mission").addEventListener("change", (ev) => { state.mission = ev.target.value; renderTable(); syncFilterUrl(); });
   for (const th of document.querySelectorAll("th[data-sort]")) {
     th.addEventListener("click", () => {
       const key = th.dataset.sort;
@@ -388,20 +521,58 @@ async function main() {
     return;
   }
   const minAlt = data.min_alt || 30;
+  state.minAlt = minAlt;
   for (const node of document.querySelectorAll("#min-alt, .min-alt")) node.textContent = minAlt;
-  state.events = data.events || [];
+  applyData(data);
   const missions = [...new Set(state.events.map((e) => mission(e.instrument)))].sort();
-  document.getElementById("mission").insertAdjacentHTML("beforeend", missions.map((m) => `<option>${esc(m)}</option>`).join(""));
+  const select = document.getElementById("mission");
+  select.insertAdjacentHTML("beforeend", missions.map((m) => `<option>${esc(m)}</option>`).join(""));
+  if (state.mission && !missions.includes(state.mission)) state.mission = "";
+  select.value = state.mission;
+  renderSkyMap(state.events, minAlt);
+  renderTable();
+  bindPlan();
+  renderPlan();
+  setInterval(() => {
+    renderUpcoming(state.events); renderTable(); renderPlan();
+    if (mapState.followNow && mapState.slider) mapState.slider.set(Date.now());
+  }, 60000);
+  pollJSON("data/events.json", 60, onLiveData);
+}
+
+function applyData(data) {
+  state.events = data.events || [];
+  state.generated = data.generated;
+  state.aliasesById = {};
+  for (const [alias, id] of Object.entries(data.aliases || {})) (state.aliasesById[id] ||= []).push(alias);
   renderStats(state.events);
   renderListSummary(state.events);
   renderUpcoming(state.events);
-  renderSkyMap(state.events, minAlt);
-  renderTable();
   setFooterUpdated(data.generated);
-  setInterval(() => {
-    renderUpcoming(state.events); renderTable();
-    if (mapState.followNow && mapState.slider) mapState.slider.set(Date.now());
-  }, 60000);
 }
+
+/* New data while the page is open: redraw in place and say what is new. */
+const live = { seen: 0 };
+function onLiveData(data) {
+  if (!data || data.generated === state.generated) return;
+  const before = Object.fromEntries(state.events.map((e) => [e.id, e]));
+  const fresh = (data.events || []).filter((e) => !before[e.id]);
+  const changed = (data.events || []).filter((e) => before[e.id] && before[e.id].updated !== e.updated);
+  applyData(data);
+  updateMapPoints(state.events);
+  renderTable();
+  renderPlan();
+  if (fresh.length) {
+    live.seen += fresh.length;
+    setTitleCount(live.seen);
+    const first = fresh.sort((a, b) => (a.trigger_time < b.trigger_time ? 1 : -1))[0];
+    showBanner(`<strong>New trigger:</strong> ${esc(first.event_name || first.name)} · ${esc(first.instrument)} · ${esc(fmtRadius(first.radius_arcsec))} · ${esc(STATUS[first.status]?.label || "")}${fresh.length > 1 ? ` <span class="muted">and ${fresh.length - 1} more</span>` : ""}`,
+      { action: () => { location.href = `event.html?id=${encodeURIComponent(first.id)}`; }, actionLabel: "Open" });
+  } else if (changed.length) {
+    const names = changed.slice(0, 3).map((e) => esc(e.event_name || e.name)).join(", ");
+    showBanner(`<strong>Updated:</strong> ${names}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""} <span class="muted">· ${fmtIST(new Date(), "time")} IST</span>`);
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && live.seen) { live.seen = 0; setTimeout(() => setTitleCount(0), 4000); } });
 
 main();
