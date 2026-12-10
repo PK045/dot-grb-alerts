@@ -828,7 +828,8 @@ tr.fresh-new td:first-child, tr.fresh-updated td:first-child { box-shadow: inset
 tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); border: 1px solid var(--accent); }
 
 /* Card header controls and legend groups */
-.card > header .seg { margin-left: 12px; }
+.card > header .seg { margin-left: 12px; flex-shrink: 0; }
+.card > header .seg button { white-space: nowrap; }
 .legend-group { display: contents; }
 .legend-group[hidden] { display: none; }
 
@@ -844,6 +845,11 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
   .fact:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
 }
 @media (max-width: 720px) {
+  /* A control in a card header (sky map colour switch) gets its own full-width row. */
+  .card > header:has(> .seg) { flex-wrap: wrap; row-gap: 10px; }
+  .card > header:has(> .seg) .hint { flex: 1 1 0; min-width: 0; }
+  .card > header > .seg { margin-left: 0; width: 100%; }
+  .card > header > .seg button { flex: 1; padding: 8px 11px; }
   .sk-cards { grid-template-columns: 1fr 1fr; }
   .exp-grid { grid-template-columns: 1fr; }
   .plan-table thead { display: none; }
