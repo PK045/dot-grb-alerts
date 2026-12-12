@@ -701,6 +701,11 @@ table.events tbody tr:hover { background: var(--inner); }
 
 /* Next 14 nights */
 .nights { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 6px; }
+.nights.week { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#nights-title { white-space: nowrap; }
+.nights-old { font-size: 13.5px; color: var(--ink-2); }
+.nights-old p { margin: 0 0 10px; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .night-cell {
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 7px; border-radius: 10px; cursor: pointer;
   background: var(--inner); border: 1px solid var(--inner-edge); color: var(--ink-2); font: inherit; font-size: 11.5px; min-width: 0;

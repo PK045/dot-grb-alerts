@@ -1063,6 +1063,9 @@ window.addEventListener("themechange", () => {
 /* ---------------- next 14 nights ---------------- */
 let nights = [];
 let nightsForecast = null;
+let nightsAll = false;          // the user asked for all 14 nights
+const AFTERGLOW_DAYS = 7;       // afterglows rarely stay within DOT's reach for longer
+const SN_REDSHIFT = 0.3;        // below this a supernova may follow, weeks after the burst
 function computeNights() {
   const best = bestPosition();
   nights = [];
@@ -1093,12 +1096,40 @@ function renderNights() {
   const card = document.getElementById("nights-card");
   if (!nights.length) { card.hidden = true; return; }
   const fit = record.counterpart ? fitDecay(record.photometry) : null;
-  const maxMin = Math.max(240, ...nights.map((n) => n.minutes));
-  const good = nights.filter((n) => n.minutes >= 60);
-  document.getElementById("nights-hint").textContent = good.length
-    ? `${good.length} of 14 nights with at least an hour above ${minAlt}° in the dark · click a night for its sky view`
-    : `Not above ${minAlt}° in the dark for an hour on any of the next 14 nights`;
-  document.getElementById("nights").innerHTML = nights.map((n, i) => {
+  // Only the nights up to a week after the trigger, unless a supernova may follow
+  // (low redshift) or the user asks for all 14.
+  const trig = Date.parse(record.trigger_time);
+  const z = record.redshift ? parseFloat(record.redshift.z) : NaN;
+  const lowZ = z < SN_REDSHIFT;
+  const all = nightsAll || lowZ;
+  const shown = all ? nights : nights.filter((n) => Date.parse(`${n.date}T18:00:00+05:30`) <= trig + AFTERGLOW_DAYS * 86400000);
+  const ageDays = (Date.now() - trig) / 86400000;
+  const old = document.getElementById("nights-old"), grid = document.getElementById("nights");
+  const title = document.getElementById("nights-title"), hint = document.getElementById("nights-hint");
+  const age = ageDays < 2 ? `${Math.round(ageDays * 24)} h` : `${Math.round(ageDays)} days`;
+  old.hidden = shown.length > 0;
+  grid.hidden = document.getElementById("nights-legend").hidden = !shown.length;
+  grid.classList.toggle("week", shown.length <= 7);
+  if (!shown.length) {
+    title.textContent = "Next nights";
+    hint.textContent = "";
+    old.innerHTML = `<p>Triggered ${age} ago. GRB afterglows usually fade beyond DOT's reach within a few days, so the night-by-night view is folded away.</p>
+      <button class="btn small" type="button" id="nights-expand">Show the next 14 nights</button> <span class="muted small">for a host galaxy or late-time follow-up</span>`;
+    document.getElementById("nights-expand").addEventListener("click", () => { nightsAll = true; renderNights(); });
+    return;
+  }
+  title.textContent = all ? "Next 14 nights" : shown.length === 1 ? "Tonight only" : `Next ${shown.length} nights`;
+  const good = shown.filter((n) => n.minutes >= 60);
+  const reach = good.length
+    ? `${good.length} of ${shown.length} with at least an hour above ${minAlt}° in the dark · click a night for its sky view`
+    : `Not above ${minAlt}° in the dark for an hour on any of these nights`;
+  hint.innerHTML = esc(lowZ ? `z = ${record.redshift.z}: a supernova may peak 1–3 weeks after the burst, so two weeks are shown · ${reach}`
+    : all ? reach : `Until a week after the trigger, while afterglows are usually still bright · ${reach}`)
+    + (!all ? ` · <button class="linkish" type="button" id="nights-more">Show 14 nights</button>` : "");
+  const more = document.getElementById("nights-more");
+  if (more) more.addEventListener("click", () => { nightsAll = true; renderNights(); });
+  const maxMin = Math.max(240, ...shown.map((n) => n.minutes));
+  grid.innerHTML = shown.map((n, i) => {
     const d = new Date(`${n.date}T12:00:00+05:30`);
     const day = d.toLocaleDateString("en-GB", { weekday: "short", timeZone: IST });
     const hours = n.minutes / 60;
