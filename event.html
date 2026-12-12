@@ -102,6 +102,17 @@
         </div>
       </section>
 
+      <section class="card" id="fc-card" hidden>
+        <header><h2>Finding chart</h2><span class="hint" id="fc-hint"></span></header>
+        <div class="body fc-body">
+          <div class="fc-tools">
+            <div class="seg" id="fc-inst" role="group" aria-label="Instrument field to draw"></div>
+            <button class="btn small" id="fc-download" type="button" disabled>Download PNG</button>
+          </div>
+          <div class="fc-frame"><canvas id="fc-canvas" width="1000" height="1070" role="img" aria-label="Finding chart: survey image with the target, error circle and DOT instrument field"></canvas><p class="fc-status muted" id="fc-status">The survey image loads when this card comes into view.</p></div>
+        </div>
+      </section>
+
       <div class="two">
         <section class="card">
           <header><h2>Visibility from DOT</h2><span class="hint" id="vis-hint"></span></header>
@@ -199,6 +210,31 @@
         </section>
       </div>
 
+      <section class="card draft-card" id="draft-card" style="margin-top:18px">
+        <header><h2>Draft a GCN Circular</h2><span class="hint">For your DOT observation · built in your browser, nothing is sent</span></header>
+        <div class="body">
+          <div class="draft-form">
+            <label class="field wide">Authors <input id="dr-authors" type="text" autocomplete="off" placeholder="A. Author, B. Author (ARIES, Nainital), …"></label>
+            <label class="field">Instrument <select id="dr-inst"></select></label>
+            <label class="field">Calibrated against <select id="dr-cal"><option>Pan-STARRS1</option><option>SDSS</option><option>Legacy Survey</option><option>USNO-B1.0</option><option>2MASS</option></select></label>
+            <label class="field">Magnitudes <select id="dr-sys"><option>AB</option><option>Vega</option></select></label>
+            <label class="mini check"><input type="checkbox" id="dr-more" checked> Further observations planned</label>
+          </div>
+          <div class="draft-rows-wrap"><table class="draft-rows" id="dr-rows"></table></div>
+          <button class="btn small" id="dr-add" type="button">+ Add an observation</button>
+          <datalist id="dr-filters"><option>u</option><option>g</option><option>r</option><option>i</option><option>z</option><option>U</option><option>B</option><option>V</option><option>R</option><option>I</option><option>J</option><option>H</option><option>Ks</option></datalist>
+          <label class="field wide">Subject <input id="dr-subject" type="text"></label>
+          <label class="field wide">Text <textarea id="dr-text" rows="18" spellcheck="false"></textarea></label>
+          <div class="draft-actions">
+            <button class="btn small" id="dr-copy-subject" type="button">Copy subject</button>
+            <button class="btn small" id="dr-copy-text" type="button">Copy text</button>
+            <button class="btn small" id="dr-rebuild" type="button" hidden>Rebuild text from the form</button>
+            <a class="btn small" href="https://gcn.nasa.gov/circulars/new" target="_blank" rel="noopener">Open the GCN submission form ↗</a>
+          </div>
+          <p class="muted small-print">A starting point in the usual Circular style: read and edit it before submitting. Mid-times assume the exposures ran back to back. Authors and observations are kept in this browser only.</p>
+        </div>
+      </section>
+
       <section class="card" id="images-card" style="margin-top:18px" hidden>
         <header><h2>Alert images</h2><span class="hint">As sent with the Telegram and email alert</span></header>
         <div class="body"><div class="gallery" id="gallery"></div></div>
@@ -211,5 +247,6 @@
 
   <script src="assets/common.js"></script>
   <script src="assets/event.js"></script>
+  <script src="assets/tools.js"></script>
 </body>
 </html>

@@ -848,3 +848,48 @@ function missionBadge(instrument) {
   const m = mission(instrument);
   return `<span class="mission-badge" style="--mc:${MISSION_COLOR[m]}">${esc(MISSION_SHORT[m])}</span>`;
 }
+
+/* ---------------- cloud forecast for Devasthal (Open-Meteo: free, no key) ----------------
+   One request per browser session (cached 30 min): hourly total, low, mid and high cloud,
+   humidity and wind for four days. Only the site's public coordinates are sent. */
+const CLOUD_URL = `https://api.open-meteo.com/v1/forecast?latitude=${DOT.lat}&longitude=${DOT.lon}&elevation=2450`
+  + "&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,wind_speed_10m&forecast_days=4&timezone=GMT&timeformat=unixtime";
+let cloudPromise = null;
+function cloudForecast() {
+  if (cloudPromise) return cloudPromise;
+  cloudPromise = (async () => {
+    try {
+      const cached = JSON.parse(sessionStorage.getItem("dot-clouds") || "null");
+      if (cached && Date.now() - cached.fetched < 30 * 60000) return cached;
+    } catch { /* no storage */ }
+    const response = await fetch(CLOUD_URL);
+    if (!response.ok) throw new Error(`forecast ${response.status}`);
+    const h = (await response.json()).hourly;
+    const data = { fetched: Date.now(), t: h.time.map((s) => s * 1000), total: h.cloud_cover, low: h.cloud_cover_low,
+      mid: h.cloud_cover_mid, high: h.cloud_cover_high, rh: h.relative_humidity_2m, wind: h.wind_speed_10m };
+    try { sessionStorage.setItem("dot-clouds", JSON.stringify(data)); } catch { /* full */ }
+    return data;
+  })().catch(() => null);
+  return cloudPromise;
+}
+
+/* Forecast averaged over [a, b] (ms), or null when the span is outside the forecast. */
+function cloudOver(fc, a, b) {
+  if (!fc || !fc.t.length || b > fc.t[fc.t.length - 1] + 3600000 || a < fc.t[0] - 3600000) return null;
+  const idx = fc.t.map((t, i) => i).filter((i) => fc.t[i] >= a - 1800000 && fc.t[i] <= b + 1800000);
+  if (!idx.length) return null;
+  const mean = (key) => idx.reduce((s, i) => s + (fc[key][i] ?? 0), 0) / idx.length;
+  return { total: mean("total"), low: mean("low"), mid: mean("mid"), high: mean("high"), rh: mean("rh"),
+    wind: Math.max(...idx.map((i) => fc.wind[i] ?? 0)), hours: idx.length };
+}
+
+function cloudClass(pct) {
+  return pct < 20 ? { cls: "clear", text: "Clear" } : pct < 50 ? { cls: "some", text: "Some cloud" }
+    : pct < 80 ? { cls: "cloudy", text: "Cloudy" } : { cls: "overcast", text: "Overcast" };
+}
+
+function cloudChip(c) {
+  if (!c) return "";
+  const k = cloudClass(c.total);
+  return `<span class="cloud-chip ${k.cls}" title="Forecast cloud ${Math.round(c.total)}% (low ${Math.round(c.low)}%, mid ${Math.round(c.mid)}%, high ${Math.round(c.high)}%) · humidity ${Math.round(c.rh)}% · wind up to ${Math.round(c.wind)} km/h · Open-Meteo">${k.text} · ${Math.round(c.total)}%</span>`;
+}

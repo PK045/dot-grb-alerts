@@ -165,6 +165,7 @@ function renderTonight() {
     `<div><dt>${label}</dt><dd>${value}</dd><div class="muted small">${sub}</div></div>`).join("");
   const a = new Date(night.start), b = new Date(night.end);
   document.getElementById("tonight-date").textContent = `Night of ${fmtIST(a, "date")} → ${fmtIST(b, "date")} · computed in your browser`;
+  renderClouds(dusk, dawn);
   if (mapState) setupMapTime();
 }
 
@@ -202,7 +203,8 @@ function renderUpcoming(events) {
 }
 
 /* ---------------- tonight's plan ---------------- */
-const plan = { rows: [], skipped: [], night: null };
+const plan = { rows: [], skipped: [], night: null, forecast: undefined };
+cloudForecast().then((fc) => { plan.forecast = fc; if (state.events.length) renderPlan(); });
 
 function planNight() {
   const report = currentNight();
@@ -225,7 +227,8 @@ function computePlan() {
       skipped.push({ e, why: track.best && track.best.alt > 0 ? `peaks at ${track.best.alt.toFixed(0)}° while dark` : "below the horizon while dark" });
       continue;
     }
-    rows.push({ e, track, verdict: bestImagingVerdict(e.radius_arcsec) });
+    const cloud = plan.forecast ? cloudOver(plan.forecast, track.windows[0][0], track.windows[track.windows.length - 1][1]) : null;
+    rows.push({ e, track, verdict: bestImagingVerdict(e.radius_arcsec), cloud });
   }
   rows.sort((a, b) => a.track.windows[0][0] - b.track.windows[0][0] || b.track.minutes - a.track.minutes);
   Object.assign(plan, { rows, skipped, night });
@@ -252,17 +255,18 @@ function renderPlan() {
   if (!rows.length) {
     table.innerHTML = `<tbody><tr><td><div class="empty">No trigger from the last ${document.getElementById("plan-age").value} days rises above ${state.minAlt}° during tonight's dark time${document.getElementById("plan-age").value !== "30" ? " · try a longer span" : ""}.</div></td></tr></tbody>`;
   } else {
-    table.innerHTML = `<thead><tr><th>#</th><th>Target</th><th>Error · DOT imaging</th><th>Window (IST)</th><th>Best</th><th>Moon</th><th>Tonight</th></tr></thead><tbody>` +
-      rows.map(({ e, track, verdict }, i) => {
+    table.innerHTML = `<thead><tr><th>#</th><th>Target</th><th>Error · DOT imaging</th><th>Window (IST)</th><th>Best</th><th>Moon</th><th>Clouds</th><th>Tonight</th></tr></thead><tbody>` +
+      rows.map(({ e, track, verdict, cloud }, i) => {
         const st = planState(track);
         const windows = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
         return `<tr data-id="${esc(e.id)}" tabindex="0">
           <td class="num muted">${i + 1}</td>
-          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` · <span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : ""}</div></td>
+          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` · <span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : ""}${zTag(e)}</div></td>
           <td><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub"><span class="verdict-chip ${verdict.t.cls}">${esc(verdict.t.cls === "large" ? "Too large to tile" : `${verdict.inst.name} · ${verdict.t.label.toLowerCase()}`)}</span></div></td>
           <td class="num"><strong>${windows}</strong><div class="ev-sub">${fmtDuration(track.minutes * 60000)} above ${state.minAlt}°</div></td>
           <td class="num">${fmtIST(new Date(track.best.t), "time")}<div class="ev-sub">${track.best.alt.toFixed(0)}° · airmass ${airmass(track.best.alt)}</div></td>
           <td class="num">${track.moonSep.toFixed(0)}°<div class="ev-sub">${track.moonUp ? "Moon up" : "Moon down"}</div></td>
+          <td>${cloud ? cloudChip(cloud) : `<span class="muted">${plan.forecast === undefined ? "…" : "—"}</span>`}</td>
           <td><span class="badge ${st.cls}">${esc(st.text)}</span></td>
         </tr>`;
       }).join("") + "</tbody>";
@@ -277,16 +281,16 @@ function renderPlan() {
 
 function planCSV() {
   const cols = ["rank", "name", "trigger_id", "mission", "trigger_utc", "ra_deg", "dec_deg", "ra_hms", "dec_dms", "error_arcmin",
-    "windows_ist", "minutes_above_limit", "best_time_ist", "best_alt_deg", "best_airmass", "moon_sep_deg", "dot_imaging", "page"];
+    "windows_ist", "minutes_above_limit", "best_time_ist", "best_alt_deg", "best_airmass", "moon_sep_deg", "cloud_forecast_pct", "dot_imaging", "page"];
   const quote = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const base = location.href.replace(/[?#].*$/, "").replace(/index\.html$/, "");
   const lines = [cols.join(",")];
-  plan.rows.forEach(({ e, track, verdict }, i) => {
+  plan.rows.forEach(({ e, track, verdict, cloud }, i) => {
     lines.push([i + 1, e.event_name || e.name, e.trigger_id, e.instrument, e.trigger_time, e.ra.toFixed(5), e.dec.toFixed(5), fmtRA(e.ra), fmtDec(e.dec),
       e.radius_arcsec ? (e.radius_arcsec / 60).toFixed(2) : "",
       track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}-${fmtIST(new Date(b), "time")}`).join(" "),
       Math.round(track.minutes), fmtIST(new Date(track.best.t), "time"), track.best.alt.toFixed(1), (1 / Math.sin(track.best.alt * DEG)).toFixed(2),
-      track.moonSep.toFixed(0), `${verdict.inst.name}: ${verdict.t.label}`, `${base}event.html?id=${encodeURIComponent(e.id)}`].map(quote).join(","));
+      track.moonSep.toFixed(0), cloud ? Math.round(cloud.total) : "", `${verdict.inst.name}: ${verdict.t.label}`, `${base}event.html?id=${encodeURIComponent(e.id)}`].map(quote).join(","));
   });
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
   const link = document.createElement("a");
@@ -422,7 +426,7 @@ function renderTable() {
       const sub = e.event_name ? esc(e.name) : `Trigger ${esc(e.trigger_id)}`;
       const fresh = freshness(e);
       return `<tr data-id="${esc(e.id)}" tabindex="0"${fresh ? ` class="fresh-${fresh}"` : ""}>
-        <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}</div></td>
+        <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}${zTag(e)}</div></td>
         <td>${statusBadge(e.status, e.windows)}${liveText}</td>
         <td class="num"><span class="nowrap">${fmtIST(e.trigger_time)}</span><div class="ev-sub">${fmtAgo(e.trigger_time, now)}</div></td>
         <td class="col-inst">${missionBadge(e.instrument)}<div class="ev-sub">${esc((e.instrument || "").split("/").pop().trim())}${(e.detections || []).length > 1 ? ` · +${e.detections.length - 1} more` : ""}</div></td>
@@ -523,7 +527,31 @@ function freshness(e) {
   if (e.updated && Date.parse(e.updated) > lastVisit) return "updated";
   return "";
 }
+function zTag(e) {
+  const z = e.redshift;
+  return z ? ` <span class="tag kind z" title="${esc(`${z.kind === "galaxy" ? "Redshift of a catalogued galaxy nearby" : z.kind === "photometric" ? "Photometric redshift" : "Redshift"} from GCN ${z.circular}${z.tentative ? ", tentative" : ""}`)}">z = ${esc(z.z)}${z.tentative ? "?" : ""}</span>` : "";
+}
 const CP_SHORT = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
+
+/* Hourly cloud forecast from an hour before dusk to an hour after dawn. */
+async function renderClouds(dusk, dawn) {
+  const row = document.getElementById("cloud-row");
+  if (!dusk || !dawn) { row.hidden = true; return; }
+  const fc = await cloudForecast();
+  const a = dusk.getTime() - 3600000, b = dawn.getTime() + 3600000;
+  const hours = fc ? fc.t.map((t, i) => i).filter((i) => fc.t[i] >= a && fc.t[i] <= b) : [];
+  if (!hours.length) { row.hidden = true; return; }
+  const dark = cloudOver(fc, dusk.getTime(), dawn.getTime());
+  const k = cloudClass(dark.total);
+  row.hidden = false;
+  row.innerHTML = `<div class="cloud-head"><strong>Cloud forecast</strong> <span class="cloud-chip ${k.cls}">${k.text} · ${Math.round(dark.total)}% in the dark hours</span>
+      <span class="muted small">Humidity ${Math.round(dark.rh)}% · wind up to ${Math.round(dark.wind)} km/h · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> model forecast, not a measurement</span></div>
+    <div class="cloud-hours">${hours.map((i) => {
+      const t = fc.t[i], pct = Math.round(fc.total[i]), inDark = t >= dusk.getTime() - 1800000 && t <= dawn.getTime() + 1800000;
+      return `<span class="ch ${cloudClass(pct).cls}${inDark ? "" : " twilight"}" style="--c:${pct}%" title="${fmtIST(new Date(t), "time")} IST · cloud ${pct}% (low ${Math.round(fc.low[i])}%, mid ${Math.round(fc.mid[i])}%, high ${Math.round(fc.high[i])}%) · humidity ${Math.round(fc.rh[i])}% · wind ${Math.round(fc.wind[i])} km/h">
+        <i></i><b>${pct}</b><em>${fmtIST(new Date(t), "time").slice(0, 2)}</em></span>`;
+    }).join("")}</div>`;
+}
 
 async function main() {
   renderSkyNow();

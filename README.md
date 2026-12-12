@@ -8,19 +8,20 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 
 **Home page**
 - **Devasthal right now:** sky phase (day, twilight or night), local and sidereal time, and when dark time starts or ends.
-- **Tonight at Devasthal:** a night bar from sunset to sunrise, civil, nautical and astronomical twilight times, dark and Moon-free hours, and the Moon's phase, rise and set.
-- **Tonight's plan:** every recent trigger DOT can reach tonight, in order of rising, with its window, best time and altitude, Moon distance and DOT imaging verdict. You can download it as CSV or print it for the night observer.
+- **Tonight at Devasthal:** a night bar from sunset to sunrise, civil, nautical and astronomical twilight times, dark and Moon-free hours, and the Moon's phase, rise and set. Below it, an hourly cloud forecast for Devasthal from [Open-Meteo](https://open-meteo.com/) (a free weather model, not a measurement), with humidity and wind.
+- **Tonight's plan:** every recent trigger DOT can reach tonight, in order of rising, with its window, best time and altitude, Moon distance, forecast cloud during the window and DOT imaging verdict. You can download it as CSV or print it for the night observer.
 - **Sky map:** the whole sky with the region DOT can reach (Sun below −18°, target above 30°). Every trigger is plotted, and a slider moves through the night.
-- **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can search by GRB name, trigger ID, alias or date (`/` focuses the search), filter the list and scroll through it. The search and filters are kept in the address, so a filtered list can be shared. Each row shows a mission badge and a tag when a counterpart is known; triggers that are new or changed since your last visit are marked.
+- **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can search by GRB name, trigger ID, alias or date (`/` focuses the search), filter the list and scroll through it. The search and filters are kept in the address, so a filtered list can be shared. Each row shows a mission badge, a tag when a counterpart is known and the redshift when a Circular reports one; triggers that are new or changed since your last visit are marked.
 - **Sky map colours:** colour the points by DOT status or by mission.
 - **Statistics** (`stats.html`): triggers per week by mission, the spread of error radii against what one DOT pointing covers, the DOT outcome for each mission, and a table of the numbers.
 
 **Trigger pages** (click any trigger)
 - The best position, error radius, trigger time and detecting missions, plus quick links to Aladin Lite, Legacy Survey, Pan-STARRS1, SIMBAD, NED and GCN.
 - **Counterpart and brightness:** when a Circular reports an optical counterpart or a refined X-ray position (for example SVOM/VT, MASTER OT, NOT, Swift/XRT, EP/FXT), the page uses it as the best position, shows it on the survey images and rates the instruments for it. Magnitudes quoted in the Circulars are plotted against time and a power-law fade is fitted (measurements from the first 15 minutes, which can be an early rise or a reverse-shock flash, are left out when later ones exist). The expected brightness in the next DOT window is given as a range: the bright end keeps the fitted fade, the faint end assumes it steepened to α = 2.2 after the last measurement, as after a jet break. Rough exposure times for the 4K×4K Imager and ADFOSC, and whether an ADFOSC spectrum is realistic, are worked out for the faint end.
-- **Next 14 nights:** hours above the limit in the dark for each of the next two weeks, with the Moon's phase and distance and the expected magnitude. Click a night to open its sky view.
+- **Next 14 nights:** hours above the limit in the dark for each of the next two weeks, with the Moon's phase and distance, the expected magnitude and, for the nights the forecast reaches (about three), the cloud cover during the window. Click a night to open its sky view.
 - **Burst timeline:** notices, sharper positions, the DOT alert, Circulars and DOT windows on one log-time axis from T0. Click a Circular's dot to open it.
 - **Which DOT instrument?** For the current error circle, each instrument (4K×4K Imager, ADFOSC, TANSPEC, TIRCAM2) is rated as one pointing, tight fit, mosaic, too large, or needs an optical ID.
+- **Finding chart:** a negative survey image (Pan-STARRS1 r north of −29.5°, DSS2 red further south, from the CDS hips2fits service) with the target, the error circle, the chosen DOT instrument's field, a compass and a scale bar. Download it as a PNG for the telescope.
 - **Visibility from DOT:**
   - altitude and airmass through the night, with the 30° limit and the 86° zenith limit;
   - a Moon-distance strip;
@@ -30,7 +31,8 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
   - *Survey images* shows DSS, Pan-STARRS, Legacy Survey and 2MASS through Aladin Lite. The chosen instrument's field (or the mosaic from the triage card) is drawn on the images at any position angle.
 - **Copy link** saves the view in the address: night, time, sky tab, zoom and instrument field. For example, `event.html?id=…&view=context&night=2026-12-12&t=0215` opens that trigger at 02:15 IST on the night of 12 Dec.
 - **Position history:** every notice and refinement, with how much sharper each position became.
-- **GCN Circulars:** Circulars that quote the trigger or its GRB/EP name, with the full text. Tags mark counterparts, redshifts, upper limits, X-ray and radio results, and the facilities involved.
+- **GCN Circulars:** Circulars that quote the trigger or its GRB/EP name, with the full text. Tags mark counterparts, redshifts, upper limits, X-ray and radio results, and the facilities involved. A redshift read from them (spectroscopic first, then photometric, then a catalogued galaxy nearby) is shown next to the trigger name.
+- **Draft a GCN Circular:** enter your DOT observations (start time, filter, exposures, magnitude or 3σ limit) and the page writes a Circular in the usual style: subject, the trigger and counterpart references, time since the trigger and a photometry table. Copy it into the [GCN submission form](https://gcn.nasa.gov/circulars/new). Nothing is sent; authors and observations are kept in your browser.
 
 Positions and magnitudes are read from the Circular text by simple rules, so check the linked Circular before acting on them. Coordinates are taken only when written as an explicit RA/Dec or a J-name, positions with errors above 3′ are ignored, and a source labelled "candidate" does not replace the notice position. The exposure times come from a signal-to-noise model with assumed DOT values (collecting area, throughput, sky brightness, seeing) set in `DOT_PHOT` in `assets/common.js`: use them to tell "go" from "too faint", not to set exposures.
 
@@ -49,9 +51,9 @@ This repository is written by a GCN Kafka listener running at ARIES. On each new
 | Path | Contents |
 |---|---|
 | `index.html`, `event.html`, `stats.html`, `404.html` | The pages (plain HTML, CSS and JavaScript, no build step) |
-| `assets/` | `common.js` (Sun and Moon positions, twilight, projections, fade fit, exposure model), `list.js` (home page), `event.js` (trigger page), `stats.js`, `style.css`, `og-home.png` |
+| `assets/` | `common.js` (Sun and Moon positions, twilight, projections, fade fit, exposure model), `list.js` (home page), `event.js` (trigger page), `tools.js` (finding chart, Circular draft), `stats.js`, `style.css`, `og-home.png` |
 | `t/<id>.html`, `cards/<id>.jpg` | Share page and 1200×630 preview card for each trigger |
-| `data/events.json` | Summary of every trigger: position, status, windows, Circular count |
+| `data/events.json` | Summary of every trigger: position, status, windows, Circular count, redshift |
 | `data/events/<id>.json` | Full record of one trigger: positions, detections, visibility curves, Circulars, counterparts and photometry read from them |
 | `images/<id>/` | The visibility plot and finder chart sent with the alert |
 
@@ -62,6 +64,7 @@ The JSON files are public and can be used directly, e.g. `data/events.json`.
 - The DOT window needs the Sun below −18° and the target at least 30° above the horizon. The 86° zenith limit is shown as a warning, not a rule.
 - Instrument fields of view and the triage rules are approximate planning aids. Check the instrument pages before observing.
 - Positions and Circulars come from GCN as published. Always check the original Circular before acting on it.
+- When a Circular gives a counterpart at least twice as sharp as any position alerted so far, and DOT can reach it in the next two nights, the observer sends a "Now actionable from DOT" alert by Telegram and email with the window, the expected brightness range and the redshift if known.
 
 ## Credits
 

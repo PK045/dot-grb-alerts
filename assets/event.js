@@ -947,9 +947,12 @@ function renderCirculars() {
   }).join("") : `<div class="empty">No GCN Circular has quoted this trigger yet.</div>`;
 
   // Highlights: redshift and who reported a counterpart.
-  const redshift = tagged.find(({ tags }) => tags.z);
+  const parsed = record.redshift;
+  const redshift = parsed ? null : tagged.find(({ tags }) => tags.z);
   const counterpart = tagged.filter(({ tags }) => tags.types.some((t) => t.cls === "cp"));
   const bits = [];
+  const zKind = { spectroscopic: "spectroscopic", photometric: "photometric", galaxy: "of a catalogued galaxy nearby", unspecified: "" };
+  if (parsed) bits.push(`<span class="tag kind z">z = ${esc(parsed.z)}</span> ${esc([zKind[parsed.kind], parsed.tentative ? "tentative" : ""].filter(Boolean).join(", "))} · GCN ${(parsed.circulars || [parsed.circular]).join(", ")}`);
   if (redshift) bits.push(`<span class="tag kind z">z = ${esc(redshift.tags.z)}</span> ${esc(redshift.tags.facilities[0] || "")} · GCN ${redshift.c.id}`);
   if (counterpart.length) {
     const who = [...new Set(counterpart.flatMap(({ tags }) => tags.facilities))].slice(0, 4).join(", ");
@@ -958,9 +961,11 @@ function renderCirculars() {
   const box = document.getElementById("circ-highlights");
   box.hidden = !bits.length;
   box.innerHTML = bits.map((b) => `<div>${b}</div>`).join("") + (circulars.length > 1 ? `<button class="btn small" id="circ-toggle" type="button">Expand all</button>` : "");
-  if (redshift) {
+  const zShown = parsed ? { z: `${parsed.z}${parsed.tentative ? "?" : ""}`, id: parsed.circular } : redshift ? { z: redshift.tags.z, id: redshift.c.id } : null;
+  if (zShown) {
     const meta = document.getElementById("ev-meta");
-    if (!meta.querySelector(".kind.z")) meta.insertAdjacentHTML("beforeend", `<span class="tag kind z" title="From GCN ${redshift.c.id}">z = ${esc(redshift.tags.z)}</span>`);
+    meta.querySelector(".kind.z")?.remove();
+    meta.insertAdjacentHTML("beforeend", `<span class="tag kind z" title="From GCN ${zShown.id}">z = ${esc(zShown.z)}</span>`);
   }
   const toggle = document.getElementById("circ-toggle");
   if (toggle) toggle.addEventListener("click", () => {
@@ -1034,6 +1039,8 @@ async function main() {
   renderImages();
   renderLinks();
   setFooterUpdated(record.updated);
+  if (window.setupEventTools) setupEventTools();
+  cloudForecast().then((fc) => { nightsForecast = fc; if (fc) renderNights(); });
   setInterval(renderLive, 30000);
   setupSkyTabs();
   setupCopyLink();
@@ -1055,6 +1062,7 @@ window.addEventListener("themechange", () => {
 
 /* ---------------- next 14 nights ---------------- */
 let nights = [];
+let nightsForecast = null;
 function computeNights() {
   const best = bestPosition();
   nights = [];
@@ -1097,15 +1105,18 @@ function renderNights() {
     const moonClose = n.when && n.moonUp && n.moonSep < 30;
     const cls = n.minutes >= 120 && !moonClose ? "good" : n.minutes >= 10 ? "part" : "none";
     const mag = n.when ? expectedMag(fit, n.when.t) : null;
+    const cloud = n.windows.length ? cloudOver(nightsForecast, n.windows[0][0], n.windows[n.windows.length - 1][1]) : null;
     const tip = n.minutes
       ? `${n.windows.map(([a, b]) => `${fmtIST(new Date(a).toISOString(), "time")}–${fmtIST(new Date(b).toISOString(), "time")}`).join(", ")} IST · highest ${n.when.alt.toFixed(0)}° at ${fmtIST(new Date(n.when.t).toISOString(), "time")}`
         + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ${fmtMagRange(mag)} mag` : "")
+        + (cloud ? ` · forecast cloud ${Math.round(cloud.total)}%` : "")
       : `Not above ${minAlt}° in astronomical darkness`;
     return `<button type="button" class="night-cell ${cls}" data-date="${n.date}" title="${esc(tip)}">
       <span class="nc-day">${i === 0 ? "Tonight" : esc(day)}</span><span class="nc-date">${esc(n.date.slice(8))}</span>
       <span class="nc-bar"><i style="height:${Math.round((n.minutes / maxMin) * 100)}%"></i></span>
       <span class="nc-hours">${hours >= 0.1 ? `${hours.toFixed(1)} h` : "—"}</span>
       <span class="nc-moon${moonClose ? " close" : ""}"><span class="moon-dot" style="--lit:${Math.round(n.moonFraction * 100)}%"></span>${n.moonUp && n.when ? `${n.moonSep.toFixed(0)}°` : `${Math.round(n.moonFraction * 100)}%`}</span>
+      ${cloud ? `<span class="nc-cloud ${cloudClass(cloud.total).cls}" title="Forecast cloud cover during the window (Open-Meteo)">☁ ${Math.round(cloud.total)}%</span>` : ""}
       ${mag ? `<span class="nc-mag">${fmtMagRange(mag).replace("–", "–<wbr>")}</span>` : ""}</button>`;
   }).join("");
   for (const cell of document.querySelectorAll(".night-cell")) {

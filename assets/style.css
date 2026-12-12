@@ -882,3 +882,48 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
   .circulars summary { grid-template-columns: 56px 1fr; }
   .circulars summary .date { grid-column: 2; }
 }
+
+/* ---------------- cloud forecast ---------------- */
+.cloud-chip { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.cloud-chip.clear { background: var(--green-bg); color: var(--green); }
+.cloud-chip.some { background: var(--amber-bg); color: var(--amber); }
+.cloud-chip.cloudy, .cloud-chip.overcast { background: var(--panel-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+.cloud-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.cloud-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13.5px; margin-bottom: 10px; }
+.cloud-head a { color: inherit; }
+.cloud-hours { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(26px, 1fr); gap: 3px; overflow-x: auto; padding-bottom: 2px; }
+.cloud-hours .ch { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: var(--muted); }
+.cloud-hours .ch i { display: block; width: 100%; height: 26px; border-radius: 5px; background: linear-gradient(to top, var(--ink-2) var(--c), var(--panel-2) var(--c)); opacity: .55; }
+.cloud-hours .ch.clear i { background: linear-gradient(to top, var(--green) var(--c), var(--green-bg) var(--c)); opacity: .9; }
+.cloud-hours .ch.twilight { opacity: .45; }
+.cloud-hours .ch b { color: var(--ink-2); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cloud-hours .ch em { font-style: normal; font-variant-numeric: tabular-nums; }
+.night-cell .nc-cloud { font-size: 10.5px; font-weight: 700; color: var(--ink-2); }
+.night-cell .nc-cloud.clear { color: var(--green); }
+.night-cell .nc-cloud.some { color: var(--amber); }
+
+/* ---------------- finding chart ---------------- */
+.fc-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.fc-frame { position: relative; max-width: 560px; margin: 0 auto; }
+.fc-frame canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #fff; border: 1px solid var(--line); }
+.fc-status { position: absolute; inset: 40% 8% auto; text-align: center; background: var(--panel); padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 13px; }
+
+/* ---------------- Circular draft ---------------- */
+.draft-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-bottom: 12px; }
+.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.field.wide { flex: 1 1 100%; }
+.field input, .field select, .field textarea, .draft-rows input {
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: var(--panel-2); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 400;
+}
+.field textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; resize: vertical; min-height: 200px; }
+.draft-rows-wrap { overflow-x: auto; margin-bottom: 8px; }
+.draft-rows { border-collapse: collapse; font-size: 12.5px; }
+.draft-rows th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; white-space: nowrap; }
+.draft-rows td { padding: 3px 6px 3px 0; }
+.draft-rows input { padding: 5px 7px; font-size: 13px; }
+.draft-rows input[type=number] { width: 78px; }
+.draft-rows input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+.draft-rows input:disabled { opacity: .4; }
+#dr-add { margin-bottom: 14px; }
+.draft-card .field.wide + .field.wide { margin-top: 10px; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
