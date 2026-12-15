@@ -3,6 +3,8 @@
    CDS hips2fits service; the Circular draft sends nothing anywhere. */
 
 function setupEventTools() {
+  const finder = `finder.html?id=${encodeURIComponent(record.id)}`;
+  for (const id of ["fc-finder", "aladin-finder"]) { const link = document.getElementById(id); if (link) link.href = finder; }
   setupFindingChart();
   setupDraft();
 }

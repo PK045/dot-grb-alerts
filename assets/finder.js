@@ -1,0 +1,1123 @@
+/* Finder: survey images with every DOT and DFOT field drawn to scale, catalogue
+   sources around the target, multi-wavelength stamps and an exportable chart.
+   Everything runs in the browser. Images come from CDS (Aladin Lite, hips2fits)
+   and the Legacy Surveys; catalogues from VizieR, SIMBAD and NED. */
+"use strict";
+
+/* ---------------- instruments ---------------- */
+// Square fields, side in arcmin. The DFOT 4K×4K size is not published: the default
+// assumes a 4096-pixel, 15 µm chip at the f/4 focus (39.7″/mm) and can be edited.
+const DFOT4K_DEFAULT = 40.6;
+const FIELDS = [
+  { key: "dfot4k", name: "DFOT 4K×4K CCD", short: "DFOT 4K", tel: "1.3 m DFOT", size: DFOT4K_DEFAULT, color: "#fb923c", dark: "#c2410c", on: true, editable: true },
+  { key: "dfot2k", name: "DFOT 2K×2K CCD", short: "DFOT 2K", tel: "1.3 m DFOT", size: 18, color: "#a3e635", dark: "#4d7c0f", on: false },
+  { key: "adfosc", name: "ADFOSC imaging", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", on: true, dot: "ADFOSC" },
+  { key: "imager", name: "4K×4K Imager", short: "Imager", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", on: true, dot: "4K×4K Imager" },
+  { key: "tircam2", name: "TIRCAM2", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", on: true, dot: "TIRCAM2" },
+  { key: "tanspec", name: "TANSPEC slit viewer", short: "TANSPEC", tel: "3.6 m DOT", size: 1.0, color: "#c084fc", dark: "#7e22ce", on: true, dot: "TANSPEC" },
+];
+const LIGHT = { error: "#93c5fd", old: "#94a3b8", cp: "#ff6fae", target: "#ffffff", halo: "rgba(0,0,0,.65)", label: "#ffffff" };
+const DARK = { error: "#1d4ed8", old: "#64748b", cp: "#be185d", target: "#111111", halo: "rgba(255,255,255,.85)", label: "#111111" };
+const ink = () => (S.look === "negative" ? DARK : LIGHT);
+const fcol = (f) => (S.look === "negative" ? f.dark : f.color);
+
+/* ---------------- surveys ---------------- */
+// neg: the single-band survey used for the negative (printable) look.
+const SURVEYS = [
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR10/color", label: "Legacy Surveys DR10 · colour", neg: "CDS/P/DESI-Legacy-Surveys/DR10/r" },
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR11/color", label: "Legacy Surveys DR11 · colour", neg: "CDS/P/DESI-Legacy-Surveys/DR10/r" },
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR10/g", label: "Legacy Surveys DR10 · g", mono: true },
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR10/r", label: "Legacy Surveys DR10 · r", mono: true },
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR10/i", label: "Legacy Surveys DR10 · i", mono: true },
+  { group: "Optical, deep", id: "CDS/P/DESI-Legacy-Surveys/DR10/z", label: "Legacy Surveys DR10 · z", mono: true },
+  { group: "Optical, deep", id: "CDS/P/DES-DR2/ColorIRG", label: "DES DR2 · colour", neg: "CDS/P/DES-DR2/r" },
+  { group: "Optical, deep", id: "CDS/P/DECaPS/DR2/color", label: "DECaPS DR2 · colour (Galactic plane)", neg: "CDS/P/DECaPS/DR2/r" },
+  { group: "Optical, all-sky", id: "CDS/P/PanSTARRS/DR1/color-z-zg-g", label: "Pan-STARRS1 · colour", neg: "CDS/P/PanSTARRS/DR1/r" },
+  { group: "Optical, all-sky", id: "CDS/P/PanSTARRS/DR1/g", label: "Pan-STARRS1 · g", mono: true },
+  { group: "Optical, all-sky", id: "CDS/P/PanSTARRS/DR1/r", label: "Pan-STARRS1 · r", mono: true },
+  { group: "Optical, all-sky", id: "CDS/P/PanSTARRS/DR1/i", label: "Pan-STARRS1 · i", mono: true },
+  { group: "Optical, all-sky", id: "CDS/P/PanSTARRS/DR1/z", label: "Pan-STARRS1 · z", mono: true },
+  { group: "Optical, all-sky", id: "CDS/P/SDSS9/color", label: "SDSS DR9 · colour", neg: "CDS/P/SDSS9/r" },
+  { group: "Optical, all-sky", id: "CDS/P/Skymapper/DR4/color", label: "SkyMapper DR4 · colour", neg: "CDS/P/Skymapper/DR4/r" },
+  { group: "Optical, all-sky", id: "CDS/P/ZTF/DR7/color", label: "ZTF DR7 · colour", neg: "CDS/P/ZTF/DR7/r" },
+  { group: "Optical, all-sky", id: "CDS/P/DSS2/color", label: "DSS2 · colour", neg: "CDS/P/DSS2/red" },
+  { group: "Optical, all-sky", id: "CDS/P/DSS2/red", label: "DSS2 · red", mono: true },
+  { group: "Optical, all-sky", id: "CDS/P/DSS2/blue", label: "DSS2 · blue", mono: true },
+  { group: "Infrared", id: "CDS/P/2MASS/color", label: "2MASS · J H K colour", neg: "CDS/P/2MASS/K" },
+  { group: "Infrared", id: "CDS/P/2MASS/J", label: "2MASS · J", mono: true },
+  { group: "Infrared", id: "CDS/P/2MASS/K", label: "2MASS · Ks", mono: true },
+  { group: "Infrared", id: "CDS/P/VISTA/VVV/DR4/ColorJYZ", label: "VISTA VVV · colour (bulge and plane)" },
+  { group: "Infrared", id: "CDS/P/unWISE/color-W2-W1W2-W1", label: "unWISE · W1 W2 colour", neg: "CDS/P/unWISE/W1" },
+  { group: "Infrared", id: "CDS/P/allWISE/color", label: "AllWISE · W1 W2 W4 colour" },
+  { group: "Ultraviolet and X-ray", id: "CDS/P/GALEXGR6_7/color", label: "GALEX · FUV NUV colour", neg: "CDS/P/GALEXGR6_7/NUV" },
+  { group: "Ultraviolet and X-ray", id: "CDS/P/RASS", label: "ROSAT all-sky survey · X-ray", mono: true },
+  { group: "Wide field", id: "CDS/P/Mellinger/color", label: "Mellinger · whole-sky colour" },
+];
+const SURVEY_BY_ID = new Map(SURVEYS.map((s) => [s.id, s]));
+const DEFAULT_SURVEYS = ["CDS/P/DESI-Legacy-Surveys/DR10/color", "CDS/P/DESI-Legacy-Surveys/DR11/color", "CDS/P/PanSTARRS/DR1/color-z-zg-g",
+  "CDS/P/DECaPS/DR2/color", "CDS/P/Skymapper/DR4/color", "CDS/P/DSS2/color"];
+
+const STAMPS = [
+  { id: "CDS/P/DESI-Legacy-Surveys/DR10/color", label: "Legacy DR10", band: "g r i z" },
+  { id: "CDS/P/PanSTARRS/DR1/color-z-zg-g", label: "Pan-STARRS1", band: "g z" },
+  { id: "CDS/P/SDSS9/color", label: "SDSS", band: "g r i" },
+  { id: "CDS/P/DSS2/color", label: "DSS2", band: "B R" },
+  { id: "CDS/P/2MASS/color", label: "2MASS", band: "J H Ks" },
+  { id: "CDS/P/unWISE/color-W2-W1W2-W1", label: "unWISE", band: "3.4 4.6 µm" },
+  { id: "CDS/P/GALEXGR6_7/color", label: "GALEX", band: "FUV NUV" },
+  { id: "CDS/P/RASS", label: "ROSAT", band: "0.1–2.4 keV" },
+];
+
+/* ---------------- catalogues ---------------- */
+// maxR: largest cone (arcmin) asked for, so dense catalogues stay quick.
+const CATS = [
+  { key: "ls", name: "Legacy Surveys DR8", note: "Galaxies and stars with photometric redshifts (Duncan 2022)", viz: ["VII/292/south", "VII/292/north"],
+    color: "#38bdf8", shape: "circle", size: 11, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
+  { key: "gaia", name: "Gaia DR3", note: "Stars: parallax and proper motion", viz: ["I/355/gaiadr3"],
+    color: "#e5e7eb", shape: "square", size: 9, maxR: 12, mag: ["Gmag"], id: ["Source", "DR3Name"] },
+  { key: "ps1", name: "Pan-STARRS1 DR1", note: "grizy photometry, north of −30°", viz: ["II/349/ps1"], decMin: -31,
+    color: "#a78bfa", shape: "circle", size: 9, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
+  { key: "sdss", name: "SDSS DR16", note: "ugriz photometry, spectroscopic redshifts", viz: ["V/154/sdss16"],
+    color: "#34d399", shape: "circle", size: 9, maxR: 8, mag: ["rpmag", "rmag", "gpmag"], z: ["zsp", "zph", "z"], type: ["class", "Class", "cl"], id: ["objID", "SDSS16"] },
+  { key: "smss", name: "SkyMapper DR4", note: "Southern sky photometry", viz: ["II/379/smssdr4"], decMax: 16,
+    color: "#fbbf24", shape: "circle", size: 9, maxR: 8, mag: ["rPSF", "r_psf", "rmag", "gPSF"], id: ["ObjectId", "object_id"] },
+  { key: "tmass", name: "2MASS PSC", note: "J H Ks: TIRCAM2 and TANSPEC planning", viz: ["II/246/out"],
+    color: "#f87171", shape: "triangle", size: 10, maxR: 12, mag: ["Jmag", "Hmag", "Kmag"], id: ["2MASS"] },
+  { key: "glade", name: "GLADE+ galaxies", note: "Galaxies with distances (Dálya 2022)", viz: ["VII/291/gladep"],
+    color: "#fde047", shape: "plus", size: 14, maxR: 60, mag: ["Bmag", "BMAG", "Kmag", "W1mag"], z: ["zhelio", "zcmb", "z", "zCMB"], type: ["type", "Type"], id: ["GWGC", "HyperLEDA", "2MASS", "WISExSCOS", "SDSS-DR16Q", "GLADE+", "GLADE"], dist: ["dL", "Dist"] },
+  { key: "mq", name: "Milliquas", note: "Known quasars and AGN (Flesch 2023)", viz: ["VII/294/catalog"],
+    color: "#f472b6", shape: "rhomb", size: 13, maxR: 60, mag: ["Rmag", "Bmag"], z: ["z"], type: ["Type", "Descr"], id: ["Name"] },
+  { key: "simbad", name: "SIMBAD", note: "Named objects of every kind", simbad: true,
+    color: "#fef08a", shape: "cross", size: 12, maxR: 30, type: ["main_type", "otype", "other_types"], id: ["main_id", "MAIN_ID"], z: ["rvz_redshift", "redshift", "z_value"], mag: ["V", "R", "G"] },
+  { key: "ned", name: "NED", note: "Extragalactic objects and redshifts", ned: true,
+    color: "#67e8f9", shape: "cross", size: 12, maxR: 30, type: ["prefname_type", "Type", "type"], id: ["prefname", "Object Name", "Object_Name"], z: ["z", "Redshift"] },
+];
+const DEFAULT_CATS = ["ls", "glade"];
+
+/* ---------------- state ---------------- */
+const S = {
+  aladin: null, index: [], minAlt: 30, target: null, coverage: null,
+  dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)), sizes: {},
+  survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
+  cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false,
+  layers: {},
+};
+const fieldSize = (f) => (f.editable && S.sizes[f.key] ? S.sizes[f.key] : f.size);
+const fmtSide = (arcmin) => `${Number(arcmin.toFixed(2))}′`;
+
+/* ---------------- geometry ---------------- */
+// Inverse of tangentToSky: (xi east, eta north) in degrees of (ra, dec) seen from (ra0, dec0).
+function skyToTangent(ra0, dec0, ra, dec) {
+  const a = ra * DEG, d = dec * DEG, a0 = ra0 * DEG, d0 = dec0 * DEG;
+  const cosc = Math.sin(d0) * Math.sin(d) + Math.cos(d0) * Math.cos(d) * Math.cos(a - a0);
+  return [Math.cos(d) * Math.sin(a - a0) / cosc / DEG, (Math.cos(d0) * Math.sin(d) - Math.sin(d0) * Math.cos(d) * Math.cos(a - a0)) / cosc / DEG];
+}
+
+function toGalactic(ra, dec) {
+  const raN = 192.85948 * DEG, decN = 27.12825 * DEG, lN = 122.93192;
+  const a = ra * DEG, d = dec * DEG;
+  const b = Math.asin(Math.sin(d) * Math.sin(decN) + Math.cos(d) * Math.cos(decN) * Math.cos(a - raN));
+  const l = lN - Math.atan2(Math.cos(d) * Math.sin(a - raN), Math.sin(d) * Math.cos(decN) - Math.cos(d) * Math.sin(decN) * Math.cos(a - raN)) / DEG;
+  return { l: wrap360(l), b: b / DEG };
+}
+
+function pointing() {
+  const t = S.target;
+  const [ra, dec] = tangentToSky(t.ra, t.dec, S.dx / 3600, S.dy / 3600);
+  return { ra, dec };
+}
+
+/* Square field corners: side in arcmin, centred (cx, cy) arcmin east/north of the pointing, rotated by PA. */
+function fieldCorners(centre, side, pa, cx = 0, cy = 0) {
+  const h = side / 2;
+  return [[-h, -h], [h, -h], [h, h], [-h, h]].map(([e, n]) => {
+    const [x, y] = rotatePA(cx + e, cy + n, pa);
+    return tangentToSky(centre.ra, centre.dec, x / 60, y / 60);
+  });
+}
+
+/* Mosaic of the DOT imaging field that best covers the error circle (null when one pointing does). */
+function mosaicPlan() {
+  const r = S.target && S.target.radius;
+  if (!r) return null;
+  const pick = bestImagingVerdict(r);
+  if (!pick || pick.t.cls !== "mosaic") return null;
+  const field = FIELDS.find((f) => f.dot === pick.inst.name);
+  const n = Math.ceil((2 * r / 60) / (0.9 * pick.inst.fov));
+  return field ? { field, n } : null;
+}
+
+/* ---------------- coordinates in, names out ---------------- */
+function parseCoords(text) {
+  const raw = text.trim();
+  if (!raw) return null;
+  const sexa = /[:hms]/i.test(raw) || raw.split(/[\s,]+/).length >= 6;
+  const parts = raw.replace(/[−–]/g, "-").replace(/[hdms°′″'":,]/gi, " ").trim().split(/\s+/);
+  if (!parts.every((p) => /^[+-]?\d+(\.\d+)?$/.test(p))) return null;
+  let ra, dec;
+  if (parts.length === 2 && !sexa) { ra = Number(parts[0]); dec = Number(parts[1]); }
+  else if (parts.length === 6) {
+    ra = 15 * (Number(parts[0]) + Number(parts[1]) / 60 + Number(parts[2]) / 3600);
+    const sign = parts[3].startsWith("-") ? -1 : 1;
+    dec = sign * (Math.abs(Number(parts[3])) + Number(parts[4]) / 60 + Number(parts[5]) / 3600);
+  } else if (parts.length === 4) {
+    ra = 15 * (Number(parts[0]) + Number(parts[1]) / 60);
+    const sign = parts[2].startsWith("-") ? -1 : 1;
+    dec = sign * (Math.abs(Number(parts[2])) + Number(parts[3]) / 60);
+  } else return null;
+  if (!(ra >= 0 && ra < 360 && dec >= -90 && dec <= 90)) return null;
+  return { ra, dec };
+}
+
+/* Object name to position with the CDS Sesame resolver (SIMBAD, NED, VizieR). */
+async function resolveName(name) {
+  const response = await fetch(`https://cds.unistra.fr/cgi-bin/nph-sesame/-ox/SNV?${encodeURIComponent(name)}`);
+  if (!response.ok) throw new Error("resolver");
+  const xml = new DOMParser().parseFromString(await response.text(), "text/xml");
+  const ra = xml.querySelector("jradeg"), dec = xml.querySelector("jdedeg");
+  if (!ra || !dec) return null;
+  const oname = xml.querySelector("oname");
+  return { ra: Number(ra.textContent), dec: Number(dec.textContent), name: oname ? oname.textContent.trim().replace(/\s+/g, " ") : name };
+}
+
+function findTrigger(text) {
+  const key = text.trim().toLowerCase().replace(/\s+/g, "");
+  if (!key) return null;
+  return S.index.find((e) => [e.id, e.name, e.event_name, e.trigger_id].some((v) => v && String(v).toLowerCase().replace(/\s+/g, "") === key)) || null;
+}
+
+/* ---------------- targets ---------------- */
+async function triggerTarget(id) {
+  const record = await fetchJSON(`data/events/${encodeURIComponent(id)}.json`);
+  const c = record.counterpart, best = record.best || {};
+  const main = c ? { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec } : best;
+  if (main.ra === null || main.ra === undefined) throw new Error("no position");
+  const circles = [], seen = new Set();
+  for (const p of record.positions || []) {
+    if (p.ra === null || p.ra === undefined || !p.radius_arcsec) continue;
+    const key = `${p.ra},${p.dec},${p.radius_arcsec}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const isBest = p.ra === best.ra && p.dec === best.dec && p.radius_arcsec === best.radius_arcsec;
+    circles.push({ ra: p.ra, dec: p.dec, r: p.radius_arcsec, color: isBest ? ink().error : ink().old, label: p.instrument || "", best: isBest });
+  }
+  const cps = (record.counterparts || []).map((cp) => ({ ra: cp.ra, dec: cp.dec, r: cp.radius_arcsec, kind: cp.kind, circular: cp.circular }));
+  return {
+    kind: "trigger", id: record.id, name: record.event_name || record.name, alias: record.event_name ? record.name : "",
+    ra: main.ra, dec: main.dec, radius: main.radius_arcsec || 0, instrument: record.instrument || "",
+    basis: c ? `${({ optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" })[c.kind] || "Counterpart"} · GCN ${c.circular}` : best.instrument || "",
+    trigger_time: record.trigger_time, redshift: record.redshift || null, circles, cps,
+  };
+}
+
+function customTarget(ra, dec, name) {
+  return { kind: "custom", id: "", name: name || `${fmtRA(ra)} ${fmtDec(dec)}`, ra, dec, radius: 0, circles: [], cps: [], basis: "" };
+}
+
+/* ---------------- Aladin ---------------- */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src; script.charset = "utf-8"; script.onload = resolve; script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+async function startAladin() {
+  await loadScript("https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js");
+  await A.init;
+  const node = document.getElementById("fd-aladin");
+  node.innerHTML = "";
+  const aladin = A.aladin("#fd-aladin", {
+    survey: "CDS/P/DSS2/color", fov: 0.3, cooFrame: "ICRSd", showReticle: false, showLayersControl: false,
+    showGotoControl: false, showFrame: true, showCooGridControl: false, showSimbadPointerControl: true,
+    showFullscreenControl: true, showProjectionControl: false, showZoomControl: true, showContextMenu: true,
+  });
+  S.aladin = aladin;
+  S.layers.circles = A.graphicOverlay({ lineWidth: 2 });
+  S.layers.fields = A.graphicOverlay({ lineWidth: 2 });
+  aladin.addOverlay(S.layers.circles);
+  aladin.addOverlay(S.layers.fields);
+  S.layers.labels = makeLabelLayer();
+  S.layers.target = A.catalog({ name: "Target", shape: drawTargetTicks, color: ink().target, onClick: "showPopup" });
+  S.layers.cps = A.catalog({ name: "Counterparts from Circulars", shape: "circle", sourceSize: 18, color: ink().cp, onClick: "showPopup" });
+  S.layers.flash = A.catalog({ name: "Selected", shape: drawFlash, color: "#fff" });
+  for (const layer of [S.layers.labels, S.layers.target, S.layers.cps, S.layers.flash]) aladin.addCatalog(layer);
+  for (const type of ["pointerdown", "wheel", "touchstart"]) node.addEventListener(type, () => { S.touched = true; S.userView = true; }, { passive: true });
+  aladin.on("click", (e) => {
+    if (!S.moving || !e || e.isDragging || !S.target) return;
+    const [x, y] = skyToTangent(S.target.ra, S.target.dec, e.ra, e.dec);
+    S.dx = Math.round(x * 3600); S.dy = Math.round(y * 3600);
+    drawFields(); rememberState();
+  });
+  let readoutTimer = null;
+  let lastFov = 0;
+  const changed = () => {
+    clearTimeout(readoutTimer);
+    readoutTimer = setTimeout(() => {
+      updateReadout(); rememberState();
+      const fov = aladin.getFov()[0];
+      if (Math.abs(fov - lastFov) > lastFov * 0.15) { lastFov = fov; drawFields(); }
+    }, 200);
+  };
+  aladin.on("positionChanged", changed);
+  aladin.on("zoomChanged", changed);
+}
+
+function makeLabelLayer() {
+  return A.catalog({ name: "Field labels", shape: drawNothing, displayLabel: true, labelColumn: "label", labelColor: ink().label, labelFont: "600 12px Inter, system-ui, sans-serif", color: ink().label });
+}
+
+function drawNothing(source, ctx) { return source && ctx ? undefined : undefined; }
+
+function drawTargetTicks(source, ctx) {
+  const x = source.x, y = source.y, a = 7, b = 19;
+  ctx.save();
+  ctx.lineCap = "round";
+  for (const [w, color] of [[4.5, ink().halo], [2, ink().target]]) {
+    ctx.strokeStyle = color; ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x - b, y); ctx.lineTo(x - a, y); ctx.moveTo(x + a, y); ctx.lineTo(x + b, y);
+    ctx.moveTo(x, y - b); ctx.lineTo(x, y - a); ctx.moveTo(x, y + a); ctx.lineTo(x, y + b);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFlash(source, ctx) {
+  ctx.save();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.arc(source.x, source.y, 14, 0, 2 * Math.PI); ctx.stroke();
+  ctx.restore();
+}
+
+/* A survey applies its own starting field of view once it loads: re-apply ours until the user zooms. */
+function holdFov(value) {
+  S.touched = false;
+  for (const delay of [0, 150, 400, 1000, 2500]) {
+    setTimeout(() => { if (!S.touched && S.aladin && Math.abs(S.aladin.getFov()[0] - value) > value * 0.02) S.aladin.setFoV(value); }, delay);
+  }
+}
+
+function defaultFov() {
+  const t = S.target;
+  const errDiam = (t.radius || 0) * 2 / 60;
+  if (errDiam > 60) return Math.min(180, errDiam / 60 * 1.3);
+  const plan = S.mosaic ? mosaicPlan() : null;
+  const mosaic = plan ? ((plan.n - 1) * 0.9 * fieldSize(plan.field) + fieldSize(plan.field)) * 1.15 : 0;
+  return Math.max(16, errDiam * 1.35, mosaic) / 60;
+}
+
+/* ---------------- drawing ---------------- */
+function drawCircles() {
+  const t = S.target, L = S.layers;
+  L.circles.removeAll(); L.target.removeAll(); L.cps.removeAll();
+  for (const c of [...t.circles].sort((a, b) => (a.best ? 1 : 0) - (b.best ? 1 : 0))) {
+    L.circles.add(A.circle(c.ra, c.dec, c.r / 3600, { color: c.color, lineWidth: c.best ? 2.5 : 1.4 }));
+  }
+  for (const c of t.cps) {
+    if (c.r >= 2) L.circles.add(A.circle(c.ra, c.dec, c.r / 3600, { color: ink().cp, lineWidth: 2 }));
+    L.cps.addSources([A.source(c.ra, c.dec, { name: `${({ optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" })[c.kind] || "Counterpart"}`, circular: `GCN ${c.circular}`, radius: fmtRadius(c.r) })]);
+  }
+  L.target.addSources([A.source(t.ra, t.dec, { name: t.name, ra: fmtRA(t.ra), dec: fmtDec(t.dec) })]);
+}
+
+function drawFields() {
+  if (!S.aladin || !S.target) return;
+  const L = S.layers, p = pointing(), viewFov = S.aladin.getFov()[0];
+  L.fields.removeAll(); L.labels.removeAll();
+  const plan = S.mosaic ? mosaicPlan() : null;
+  for (const f of FIELDS) {
+    if (!S.on.has(f.key)) continue;
+    const side = fieldSize(f);
+    if (plan && plan.field === f) {
+      const step = 0.9 * side, n = plan.n;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const cx = (i - (n - 1) / 2) * step, cy = (j - (n - 1) / 2) * step;
+        L.fields.add(A.polygon(fieldCorners(p, side, S.pa, cx, cy), { color: fcol(f), lineWidth: 1.4 }));
+      }
+    } else {
+      L.fields.add(A.polygon(fieldCorners(p, side, S.pa), { color: fcol(f), lineWidth: 2 }));
+    }
+    // Label just inside the north-east (top-left) corner, when the field is big enough on screen to carry one.
+    const span = plan && plan.field === f ? ((plan.n - 1) * 0.9 * side + side) : side;
+    if (span / 60 < viewFov * 0.09) continue;
+    const [x, y] = rotatePA(span / 2 - span * 0.025, span / 2 - span * 0.03, S.pa);
+    const [lra, ldec] = tangentToSky(p.ra, p.dec, x / 60, y / 60);
+    L.labels.addSources([A.source(lra, ldec, { label: f.short })]);
+  }
+  if (S.mosaic && !plan) S.mosaic = false;
+  renderFieldList();
+  renderLegend();
+  updateOffsetText();
+}
+
+function circleLegend() {
+  const t = S.target, items = [], best = t.circles.find((c) => c.best);
+  if (best) items.push({ label: `${t.cps.length ? "Notice position" : "Error circle"} ${fmtRadius(best.r)}`, color: ink().error });
+  if (t.circles.some((c) => !c.best)) items.push({ label: "Earlier positions", color: ink().old });
+  if (t.cps.length) items.push({ label: `Counterpart from Circulars${t.radius ? ` ${fmtRadius(t.radius)}` : ""}`, color: ink().cp });
+  return items;
+}
+
+function renderLegend() {
+  const t = S.target, items = [];
+  items.push(`<span><i class="fd-tick"></i>Target</span>`);
+  for (const item of circleLegend()) items.push(`<span><i style="background:${item.color}"></i>${esc(item.label)}</span>`);
+  for (const f of FIELDS) if (S.on.has(f.key)) items.push(`<span><i class="sq" style="border-color:${fcol(f)}"></i>${esc(f.short)} ${esc(fmtSide(fieldSize(f)))}</span>`);
+  for (const spec of CATS) if (S.cats.has(spec.key)) items.push(`<span><i style="background:${spec.color}"></i>${esc(spec.name)}</span>`);
+  document.getElementById("fd-legend").innerHTML = items.join("");
+}
+
+/* ---------------- panel: fields ---------------- */
+function renderFieldList() {
+  const list = document.getElementById("fd-fields");
+  if (!list.dataset.ready) {
+    list.innerHTML = FIELDS.map((f) => `
+      <li>
+        <label class="fd-field"><input type="checkbox" data-field="${f.key}"><i class="sq" style="border-color:${f.color}"></i>
+          <span class="fd-field-name">${esc(f.name)}<small>${esc(f.tel)}</small></span></label>
+        ${f.editable ? `<label class="fd-size" title="Field side in arcmin. Not published: the default assumes 4096 pixels of 15 µm at f/4."><input type="number" min="1" max="120" step="0.1" data-size="${f.key}" aria-label="${esc(f.name)} field side in arcmin">′</label>` : `<span class="fd-size">${esc(fmtSide(f.size))}</span>`}
+      </li>`).join("");
+    list.addEventListener("change", (event) => {
+      const box = event.target.closest("[data-field]");
+      if (box) { if (box.checked) S.on.add(box.dataset.field); else S.on.delete(box.dataset.field); drawFields(); renderZoom(); rememberState(); }
+      const size = event.target.closest("[data-size]");
+      if (size) {
+        const v = Number(size.value);
+        if (v >= 1 && v <= 120) S.sizes[size.dataset.size] = v; else { delete S.sizes[size.dataset.size]; size.value = FIELDS.find((f) => f.key === size.dataset.size).size; }
+        drawFields(); renderZoom(); rememberState();
+      }
+    });
+    list.dataset.ready = "1";
+  }
+  for (const box of list.querySelectorAll("[data-field]")) {
+    box.checked = S.on.has(box.dataset.field);
+    box.nextElementSibling.style.borderColor = fcol(FIELDS.find((f) => f.key === box.dataset.field));
+  }
+  for (const input of list.querySelectorAll("[data-size]")) if (document.activeElement !== input) input.value = fieldSize(FIELDS.find((f) => f.key === input.dataset.size));
+  const plan = mosaicPlan(), wrap = document.getElementById("fd-mosaic-wrap");
+  wrap.hidden = !plan;
+  if (plan) {
+    document.getElementById("fd-mosaic-label").textContent = `${plan.n}×${plan.n} ${plan.field.short} mosaic over the error circle`;
+    document.getElementById("fd-mosaic").checked = S.mosaic;
+  }
+}
+
+function renderZoom() {
+  const seg = document.getElementById("fd-zoom"), t = S.target;
+  const options = FIELDS.filter((f) => S.on.has(f.key)).sort((a, b) => fieldSize(a) - fieldSize(b))
+    .map((f) => ({ key: f.key, label: f.short, fov: fieldSize(f) * 1.3 / 60 }));
+  if (t && t.radius >= 3) options.push({ key: "error", label: "Error circle", fov: Math.min(180, t.radius * 2 * 1.35 / 3600) });
+  seg.innerHTML = options.map((o) => `<button type="button" data-fov="${o.fov}" title="Zoom to the ${esc(o.label)}${o.key === "error" ? "" : " field"}">${esc(o.label)}</button>`).join("");
+}
+
+function updateOffsetText() {
+  const node = document.getElementById("fd-offset");
+  if (!S.target) { node.textContent = ""; return; }
+  const p = pointing();
+  const off = S.dx || S.dy ? `Pointing moved ${Math.abs(S.dx)}″ ${S.dx >= 0 ? "E" : "W"}, ${Math.abs(S.dy)}″ ${S.dy >= 0 ? "N" : "S"} of the target: ` : "Pointing on the target: ";
+  node.innerHTML = `${esc(off)}<span class="mono">${fmtRA(p.ra)} ${fmtDec(p.dec)}</span>${S.pa ? ` · PA ${S.pa}°` : ""}`;
+}
+
+function updateReadout() {
+  if (!S.aladin) return;
+  const [ra, dec] = S.aladin.getRaDec(), fov = S.aladin.getFov()[0];
+  document.getElementById("fd-readout").textContent = `View ${fmtRA(ra)} ${fmtDec(dec)} · ${fmtArcmin(fov * 60)} wide`;
+}
+
+/* ---------------- panel: image ---------------- */
+function fillSurveySelects() {
+  const groups = [...new Set(SURVEYS.map((s) => s.group))];
+  const options = (blank) => (blank ? `<option value="">Nothing</option>` : "") + groups.map((g) => `<optgroup label="${esc(g)}">${SURVEYS.filter((s) => s.group === g)
+    .map((s) => `<option value="${esc(s.id)}"${S.coverage && !S.coverage.has(s.id) ? " data-nocover" : ""}>${esc(s.label)}${S.coverage && !S.coverage.has(s.id) ? " · no coverage here" : ""}</option>`).join("")}</optgroup>`).join("");
+  const survey = document.getElementById("fd-survey"), blend = document.getElementById("fd-blend");
+  survey.innerHTML = options(false);
+  blend.innerHTML = options(true);
+  survey.value = S.survey;
+  blend.value = S.blend;
+  const n = S.coverage ? SURVEYS.filter((s) => S.coverage.has(s.id)).length : null;
+  document.getElementById("fd-cover-hint").textContent = n === null ? "" : `${n} of ${SURVEYS.length} surveys cover this position`;
+}
+
+async function checkCoverage(ra, dec) {
+  const ids = [...new Set(SURVEYS.map((s) => s.id).concat(STAMPS.map((s) => s.id)))];
+  try {
+    const url = `https://alasky.cds.unistra.fr/MocServer/query?RA=${ra.toFixed(5)}&DEC=${dec.toFixed(5)}&SR=0.002&intersect=overlaps&fmt=json&get=id&ID=${encodeURIComponent(ids.join(","))}`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("moc");
+    return new Set(await response.json());
+  } catch { return null; }
+}
+
+function pickDefaultSurvey() {
+  if (S.target.radius > 3600) return "CDS/P/Mellinger/color";
+  return DEFAULT_SURVEYS.find((id) => !S.coverage || S.coverage.has(id)) || "CDS/P/DSS2/color";
+}
+
+function applySurvey(keepFov = true) {
+  if (!S.aladin) return;
+  const s = SURVEY_BY_ID.get(S.survey) || SURVEY_BY_ID.get("CDS/P/DSS2/color");
+  const negative = S.look === "negative";
+  const id = negative && !s.mono && s.neg ? s.neg : s.id;
+  const fov = S.aladin.getFov()[0];
+  try { S.aladin.setBaseImageLayer(id); } catch { S.aladin.setImageSurvey(id); }
+  S.negativeLayer = negative ? id : "";
+  if (negative) for (const delay of [250, 900, 2200]) setTimeout(() => styleNegative(id), delay);
+  document.getElementById("fd-map-title").textContent = negative && id !== s.id ? `${s.label.split(" · ")[0]} · ${id.split("/").pop()} band, negative` : negative ? `${s.label}, negative` : s.label;
+  document.getElementById("fd-contrast-row").hidden = !negative;
+  // Overlays switch to darker inks on the white negative.
+  const L = S.layers;
+  if (L.labels) { try { S.aladin.removeLayer(L.labels); } catch { /* gone */ } L.labels = makeLabelLayer(); S.aladin.addCatalog(L.labels); }
+  if (S.target) { drawCircles(); drawFields(); }
+  if (keepFov) holdFov(fov);
+  applyBlend();
+}
+
+/* Negative: FITS tiles, reversed grey scale, cuts set from the survey's own defaults. */
+function styleNegative(id) {
+  const layer = S.aladin && S.aladin.getBaseImageLayer();
+  if (!layer || layer.id !== id || S.look !== "negative") return;
+  try {
+    const formats = layer.getAvailableFormats ? layer.getAvailableFormats() : [];
+    if (formats.includes("fits") && layer.imgFormat !== "fits") layer.setImageFormat("fits");
+    layer.setColormap("grayscale", { stretch: "asinh", reversed: true });
+    const lo = layer.defaultFitsMinCut, hi = layer.defaultFitsMaxCut;
+    if (isFinite(lo) && isFinite(hi) && hi > lo) {
+      const d = hi - lo;
+      layer.setCuts(lo + 0.02 * d, lo + Math.max(0.03, (63 - S.depth) / 100) * d);
+    }
+  } catch { /* colour-only survey */ }
+}
+
+function applyBlend() {
+  if (!S.aladin) return;
+  try { S.aladin.removeImageLayer("blend"); } catch { /* none yet */ }
+  document.getElementById("fd-blend-row").hidden = !S.blend;
+  if (!S.blend) return;
+  try {
+    const layer = S.aladin.setOverlayImageLayer(S.blend, "blend");
+    const set = (l) => { try { l.setOpacity(S.mix / 100); } catch { /* not ready */ } };
+    if (layer && layer.setOpacity) set(layer);
+    setTimeout(() => { const l = S.aladin.getOverlayImageLayer("blend"); if (l) set(l); }, 300);
+  } catch { /* blending unavailable */ }
+}
+
+/* ---------------- catalogues ---------------- */
+function renderCatList() {
+  const list = document.getElementById("fd-cats");
+  if (!list.dataset.ready) {
+    list.innerHTML = CATS.map((c) => `
+      <li><label class="fd-cat"><input type="checkbox" data-cat="${c.key}"><i style="background:${c.color}"></i>
+        <span class="fd-cat-name">${esc(c.name)}<small>${esc(c.note)}</small></span></label><span class="fd-cat-state" id="fd-cat-${c.key}"></span></li>`).join("");
+    list.addEventListener("change", (event) => {
+      const box = event.target.closest("[data-cat]");
+      if (!box) return;
+      const spec = CATS.find((c) => c.key === box.dataset.cat);
+      if (box.checked) { S.cats.add(spec.key); loadCatalog(spec); } else { S.cats.delete(spec.key); dropCatalog(spec.key); renderNear(); }
+      renderLegend(); rememberState();
+    });
+    list.dataset.ready = "1";
+  }
+  for (const box of list.querySelectorAll("[data-cat]")) box.checked = S.cats.has(box.dataset.cat);
+}
+
+function setCatState(key, html, cls = "") {
+  const node = document.getElementById(`fd-cat-${key}`);
+  if (node) { node.innerHTML = html; node.className = `fd-cat-state ${cls}`; }
+}
+
+function dropCatalog(key) {
+  const entry = S.catLayers.get(key);
+  if (entry) for (const layer of entry.layers) { try { S.aladin.removeLayer(layer); } catch { /* gone */ } }
+  S.catLayers.delete(key);
+  setCatState(key, "");
+}
+
+function vizierLink(spec, ra, dec, radiusArcmin) {
+  if (spec.simbad) return `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${ra.toFixed(5)}+${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`;
+  if (spec.ned) return `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&in_csys=Equatorial&in_equinox=J2000&ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&radius=${radiusArcmin.toFixed(2)}`;
+  return `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-source=${encodeURIComponent(spec.viz.join(" "))}&-c=${ra.toFixed(5)}%20${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&-c.rm=${radiusArcmin.toFixed(2)}`;
+}
+
+function loadCatalog(spec) {
+  if (!S.aladin || !S.target) return;
+  dropCatalog(spec.key);
+  const [ra, dec] = S.aladin.getRaDec();
+  if ((spec.decMin !== undefined && dec < spec.decMin) || (spec.decMax !== undefined && dec > spec.decMax)) {
+    setCatState(spec.key, "Not covered here", "muted");
+    S.catLayers.set(spec.key, { layers: [], spec, done: true, count: 0 });
+    renderNear();
+    return;
+  }
+  const radius = Math.min(spec.maxR, Math.max(1, S.aladin.getFov()[0] * 60 * 0.75));
+  const target = `${ra.toFixed(6)} ${dec.toFixed(6)}`;
+  const entry = { layers: [], spec, done: false, count: 0, failed: 0, radius, ra, dec };
+  S.catLayers.set(spec.key, entry);
+  setCatState(spec.key, `<span class="spin" aria-hidden="true"></span>Loading`, "muted");
+  const tables = spec.simbad || spec.ned ? [null] : spec.viz;
+  entry.tables = tables.length;
+  let pending = tables.length;
+  const opts = { name: spec.name, color: spec.color, sourceSize: spec.size, shape: spec.shape, onClick: "showPopup" };
+  const finish = () => {
+    if (S.catLayers.get(spec.key) !== entry) return;
+    pending -= 1;
+    if (pending > 0) return;
+    entry.done = true;
+    entry.count = entry.layers.reduce((sum, layer) => sum + ((layer.getSources && layer.getSources().length) || 0), 0);
+    const link = vizierLink(spec, ra, dec, radius);
+    if (entry.failed === tables.length) setCatState(spec.key, `Could not load · <a href="${esc(link)}" target="_blank" rel="noopener">open ↗</a>`, "bad");
+    else setCatState(spec.key, `<a href="${esc(link)}" target="_blank" rel="noopener" title="Within ${radius.toFixed(1)}′ of the view centre">${entry.count.toLocaleString("en-GB")}${entry.count >= 9999 ? "+" : ""} in ${radius < 10 ? radius.toFixed(1) : radius.toFixed(0)}′</a>`);
+    renderNear();
+  };
+  const fail = () => { entry.failed += 1; finish(); };
+  for (const table of tables) {
+    let layer;
+    try {
+      if (spec.simbad) layer = A.catalogFromSimbad(target, radius / 60, { ...opts }, finish, fail);
+      else if (spec.ned) layer = A.catalogFromNED(target, radius / 60, { ...opts }, finish, fail);
+      else layer = A.catalogFromVizieR(table, target, radius / 60, { ...opts, limit: 5000 }, finish, fail);
+    } catch { fail(); continue; }
+    if (layer) { entry.layers.push(layer); S.aladin.addCatalog(layer); }
+  }
+}
+
+function reloadCatalogs() {
+  for (const spec of CATS) if (S.cats.has(spec.key)) loadCatalog(spec);
+  renderNear();
+}
+
+/* Pick a column by preferred names, then by pattern. */
+function pickKey(data, names, pattern) {
+  const keys = Object.keys(data || {});
+  for (const name of names || []) {
+    const key = keys.find((k) => k === name) || keys.find((k) => k.toLowerCase() === name.toLowerCase());
+    if (key && data[key] !== "" && data[key] !== null && data[key] !== undefined) return key;
+  }
+  if (pattern) return keys.find((k) => pattern.test(k) && data[k] !== "" && data[k] !== null && data[k] !== undefined && !/^e_|_err|err$/i.test(k)) || null;
+  return null;
+}
+
+function num(v) { const n = Number(v); return v === "" || v === null || v === undefined || !isFinite(n) ? null : n; }
+
+function describeSource(spec, s) {
+  const d = s.data || {};
+  const magKey = pickKey(d, spec.mag, /^[a-zA-Z]{1,3}mag$|^[a-zA-Z]{1,2}PSF$/);
+  const zKey = pickKey(d, spec.z, /^(z|zph|zphot|z_phot|zsp|zspec|redshift|photo_z)$/i);
+  const typeKey = pickKey(d, spec.type, /^(type|class|cl|otype|main_type)$/i);
+  const idKey = pickKey(d, spec.id, /name|^id$|objid|source/i);
+  const distKey = spec.dist ? pickKey(d, spec.dist) : null;
+  const mag = magKey ? num(d[magKey]) : null, z = zKey ? num(d[zKey]) : null;
+  return {
+    id: idKey ? String(d[idKey]) : "", mag, magLabel: magKey ? magKey.replace(/mag$/i, "").replace(/PSF$/, "") || magKey : "",
+    z: z !== null && z > -0.01 && z < 15 ? z : null, zKey: zKey || "", type: typeKey ? String(d[typeKey]).trim() : "",
+    dist: distKey ? num(d[distKey]) : null,
+  };
+}
+
+function nearRadiusArcsec() {
+  const r = S.target.radius || 0;
+  return Math.min(300, Math.max(30, r * 1.5));
+}
+
+function collectSources() {
+  const t = S.target, rows = [];
+  for (const [key, entry] of S.catLayers) {
+    if (!entry.done) continue;
+    for (const layer of entry.layers) {
+      for (const s of (layer.getSources && layer.getSources()) || []) {
+        const sep = angularDistance(t.ra, t.dec, s.ra, s.dec) * 3600;
+        rows.push({ key, spec: entry.spec, ra: s.ra, dec: s.dec, sep, info: describeSource(entry.spec, s) });
+      }
+    }
+  }
+  return rows.sort((a, b) => a.sep - b.sep);
+}
+
+function renderNear() {
+  const table = document.getElementById("fd-near"), hint = document.getElementById("fd-near-hint");
+  if (!S.target) return;
+  const all = collectSources(), limit = nearRadiusArcsec();
+  const loading = [...S.catLayers.values()].some((e) => !e.done);
+  let rows = all.filter((r) => r.sep <= limit);
+  if (rows.length < 8) rows = all.slice(0, 12);
+  rows = rows.slice(0, 80);
+  if (!S.catLayers.size) { hint.textContent = "Turn on a catalogue to list sources"; table.innerHTML = ""; renderAlerts([]); return; }
+  const entries = [...S.catLayers.values()];
+  const failed = entries.length && entries.every((e) => e.done && e.failed && e.failed >= e.tables);
+  hint.textContent = loading ? "Loading catalogues…" : failed ? "The catalogue services could not be reached from this browser; use the links in the Catalogues panel" : all.length ? `${rows.length} closest of ${all.length.toLocaleString("en-GB")} loaded · within ${fmtRadius(limit)} where there are enough` : "No sources returned";
+  table.innerHTML = rows.length ? `<thead><tr><th>Catalogue</th><th>Separation</th><th>Name or ID</th><th>Magnitude</th><th>Redshift</th><th>Type</th><th></th></tr></thead><tbody>${rows.map((r, i) => `
+    <tr data-i="${i}" tabindex="0" title="Show on the map">
+      <td><i class="dot" style="background:${r.spec.color}"></i>${esc(r.spec.name)}</td>
+      <td class="num">${r.sep < 100 ? r.sep.toFixed(1) : (r.sep / 60).toFixed(2) + "′"}${r.sep < 100 ? "″" : ""}${t_inCircle(r) ? ` <span class="in" title="Inside the error circle">in</span>` : ""}</td>
+      <td class="mono small">${esc(r.info.id.slice(0, 28))}</td>
+      <td class="num">${r.info.mag !== null ? `${r.info.mag.toFixed(2)} <small>${esc(r.info.magLabel)}</small>` : "—"}</td>
+      <td class="num">${r.info.z !== null ? `${r.info.z < 0.1 ? r.info.z.toFixed(4) : r.info.z.toFixed(3)}${/ph|photo/i.test(r.info.zKey) ? " <small>phot</small>" : ""}` : "—"}${r.info.dist ? ` <small>${r.info.dist.toFixed(0)} Mpc</small>` : ""}</td>
+      <td class="small">${esc(r.info.type.slice(0, 22)) || "—"}</td>
+      <td><button class="btn small" type="button" data-copy="${esc(`${fmtRA(r.ra)} ${fmtDec(r.dec)}`)}" title="Copy coordinates">Copy</button></td>
+    </tr>`).join("")}</tbody>` : "";
+  table._rows = rows;
+  renderAlerts(all);
+}
+
+function t_inCircle(r) { return S.target.radius && r.sep <= S.target.radius; }
+
+/* Field notes: bright stars that may saturate, and the nearest galaxy with a redshift. */
+function renderAlerts(all) {
+  const notes = [], t = S.target, p = pointing();
+  const dotFields = FIELDS.filter((f) => f.dot && S.on.has(f.key));
+  const widest = dotFields.length ? Math.max(...dotFields.map(fieldSize)) : 0;
+  if (widest) {
+    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "tmass", "smss", "ls"].includes(r.key)
+      && angularDistance(p.ra, p.dec, r.ra, r.dec) * 60 <= widest * 0.71)
+      .sort((a, b) => a.info.mag - b.info.mag);
+    if (bright.length) {
+      const b = bright[0];
+      notes.push(`<p class="fd-alert warn"><b>Bright star in the DOT field.</b> ${esc(b.spec.name)} ${esc(b.info.magLabel)} = ${b.info.mag.toFixed(1)} at ${(angularDistance(p.ra, p.dec, b.ra, b.dec) * 60).toFixed(1)}′ from the pointing${bright.length > 1 ? `, and ${bright.length - 1} more brighter than 11 mag` : ""}. Expect saturation and ghosts in long exposures; consider moving the pointing or rotating the field.</p>`);
+    }
+  }
+  const galaxies = all.filter((r) => r.info.z !== null && r.info.z > 0.001 && ["ls", "glade", "sdss", "ned", "simbad", "mq"].includes(r.key)
+    && !/star|^\*|^PSF$/i.test(r.info.type));
+  if (galaxies.length) {
+    const g = galaxies[0];
+    notes.push(`<p class="fd-alert"><b>Nearest object with a redshift:</b> ${esc(g.info.id || g.spec.name)} (${esc(g.spec.name)}) at ${g.sep < 120 ? `${g.sep.toFixed(1)}″` : `${(g.sep / 60).toFixed(1)}′`} from the target, z = ${g.info.z < 0.1 ? g.info.z.toFixed(4) : g.info.z.toFixed(3)}${/ph|photo/i.test(g.info.zKey) ? " (photometric)" : ""}${g.info.dist ? `, ${g.info.dist.toFixed(0)} Mpc` : ""}${t.radius && g.sep <= t.radius ? ", inside the error circle" : ""}.</p>`);
+  }
+  document.getElementById("fd-alerts").innerHTML = notes.join("");
+}
+
+/* ---------------- summary, stamps, links ---------------- */
+function renderSummary() {
+  const t = S.target, g = toGalactic(t.ra, t.dec);
+  const coord = `${fmtRA(t.ra)} ${fmtDec(t.dec)}`;
+  const parts = [];
+  parts.push(`<div class="fd-sum-main"><div class="eyebrow">${t.kind === "trigger" ? `${missionBadge(t.instrument)} ${esc(t.alias || "Trigger")}` : "Custom target"}</div>
+    <h2>${esc(t.name)}</h2>${t.basis ? `<p class="muted">${esc(t.basis)}</p>` : ""}</div>`);
+  parts.push(`<div class="fd-sum-item"><span class="k">RA, Dec (J2000)</span><span class="v mono">${coord} <button class="icon-btn copy" type="button" data-copy="${esc(coord)}" title="Copy coordinates" aria-label="Copy coordinates"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></button></span><span class="s mono">${t.ra.toFixed(5)}° ${t.dec >= 0 ? "+" : ""}${t.dec.toFixed(5)}°</span></div>`);
+  parts.push(`<div class="fd-sum-item"><span class="k">Galactic</span><span class="v mono">l ${g.l.toFixed(2)}° · b ${g.b >= 0 ? "+" : ""}${g.b.toFixed(2)}°</span><span class="s">${Math.abs(g.b) < 10 ? "Close to the Galactic plane: crowded, high extinction" : Math.abs(g.b) < 20 ? "Moderate Galactic latitude" : "High Galactic latitude"}</span></div>`);
+  if (t.kind === "trigger") parts.push(`<div class="fd-sum-item"><span class="k">Error radius</span><span class="v">${esc(fmtRadius(t.radius))}</span><span class="s">${t.redshift && t.redshift.z !== undefined ? `z = ${esc(t.redshift.z)}${t.redshift.tentative ? " (tentative)" : ""} · ` : ""}<a href="event.html?id=${encodeURIComponent(t.id)}">Trigger page →</a></span></div>`);
+  parts.push(`<div class="fd-sum-item"><span class="k">Tonight from Devasthal</span>${tonightText(t.ra, t.dec)}</div>`);
+  document.getElementById("fd-summary").innerHTML = parts.join("");
+}
+
+function tonightText(ra, dec) {
+  const report = currentNight();
+  const { evening, morning } = report.twilight.astronomical;
+  if (!evening || !morning) return `<span class="v">—</span>`;
+  const track = darkTrack(ra, dec, evening.getTime(), morning.getTime(), S.minAlt);
+  if (!track.windows.length) {
+    const peak = track.best ? track.best.alt : null;
+    return `<span class="v bad">Not above ${S.minAlt}° in dark time</span><span class="s">${peak !== null ? `Highest ${peak.toFixed(0)}° tonight` : ""}</span>`;
+  }
+  const w = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
+  return `<span class="v good">${w} IST</span><span class="s">Highest ${track.best.alt.toFixed(0)}° at ${fmtIST(new Date(track.best.t), "time")} · Moon ${track.moonSep.toFixed(0)}° away${track.moonUp ? "" : " (set)"}</span>`;
+}
+
+function stampFovArcmin() {
+  const r = (S.target.radius || 0) / 60;
+  return Math.min(15, Math.max(1.5, r * 2.8));
+}
+
+function renderStamps() {
+  const t = S.target, fov = stampFovArcmin(), size = 220;
+  const ring = t.radius && t.radius / 60 * 2 < fov * 0.95 ? (t.radius / 60) / fov * 100 : 0;
+  document.getElementById("fd-stamps-hint").textContent = `${fov < 10 ? fov.toFixed(1) : fov.toFixed(0)}′ around the target · north up, east left · click to show it above`;
+  document.getElementById("fd-stamps").innerHTML = STAMPS.map((s) => {
+    const covered = !S.coverage || S.coverage.has(s.id);
+    const url = `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=${encodeURIComponent(s.id)}&width=${size}&height=${size}&fov=${(fov / 60).toFixed(5)}&projection=TAN&coordsys=icrs&ra=${t.ra.toFixed(6)}&dec=${t.dec.toFixed(6)}&format=jpg`;
+    return `<button type="button" class="fd-stamp${covered ? "" : " empty"}" data-survey="${esc(SURVEY_BY_ID.has(s.id) ? s.id : "")}" ${covered ? "" : "disabled"}>
+      <span class="img">${covered ? `<img src="${url}" alt="${esc(s.label)} image" loading="lazy" onerror="this.parentNode.classList.add('err')">` : ""}
+        ${covered ? `<svg viewBox="0 0 100 100" aria-hidden="true">${ring ? `<circle cx="50" cy="50" r="${ring.toFixed(2)}" fill="none" stroke="${ink().error}" stroke-width="1"/>` : ""}<path d="M50 38v-8M50 62v8M38 50h-8M62 50h8" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/></svg>` : `<span class="none">Not covered</span>`}</span>
+      <span class="cap"><b>${esc(s.label)}</b><small>${esc(s.band)}</small></span></button>`;
+  }).join("");
+}
+
+function renderLinks() {
+  const t = S.target, ra = t.ra.toFixed(6), dec = t.dec.toFixed(6), sd = `${t.dec >= 0 ? "%2B" : ""}${dec}`;
+  const imgSide = Math.min(3000, Math.ceil(6.5 * 60 / 0.262));
+  const lsLayer = S.coverage && !S.coverage.has("CDS/P/DESI-Legacy-Surveys/DR10/color") ? "ls-dr9" : "ls-dr10";
+  const groups = [
+    ["Legacy Surveys", [
+      ["Legacy Survey Viewer", `https://www.legacysurvey.org/viewer?ra=${ra}&dec=${dec}&layer=${lsLayer}&zoom=15&mark=${ra},${dec}`],
+      [`FITS cutout g r z · 6.5′`, `https://www.legacysurvey.org/viewer/cutout.fits?ra=${ra}&dec=${dec}&layer=${lsLayer}&pixscale=0.262&size=${imgSide}&bands=grz`],
+      [`JPEG cutout · 6.5′`, `https://www.legacysurvey.org/viewer/cutout.jpg?ra=${ra}&dec=${dec}&layer=${lsLayer}&pixscale=0.262&size=${imgSide}`],
+      ["Sources and photo-z (VizieR)", `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-source=VII/292&-c=${ra}%20${sd}&-c.rs=60`],
+    ]],
+    ["Other surveys", [
+      ["Pan-STARRS1 cutouts", `https://ps1images.stsci.edu/cgi-bin/ps1cutouts?pos=${ra}+${dec}&filter=color&filter=g&filter=r&filter=i&filter=z&filetypes=stack&size=1560&output_size=0&verbose=0&autoscale=99.5`],
+      ["SDSS SkyServer", `https://skyserver.sdss.org/dr18/VisualTools/navi?ra=${ra}&dec=${dec}&scale=0.3`],
+      ["ESASky (multi-mission)", `https://sky.esa.int/esasky/?target=${ra}%20${dec}&hips=DSS2%20color&fov=0.25&cooframe=J2000&sci=true`],
+      ["Aladin Lite", `https://aladin.cds.unistra.fr/AladinLite/?target=${ra}%20${dec}&fov=0.25&survey=${encodeURIComponent(S.survey || "CDS/P/DSS2/color")}`],
+      ["IRSA Finder Chart", `https://irsa.ipac.caltech.edu/applications/finderchart/?__action=table.search&request=${encodeURIComponent(JSON.stringify({ id: "FinderChartQuery", UserTargetWorldPt: `${ra};${dec};EQ_J2000`, imageSizeAndUnit: "0.1" }))}`],
+    ]],
+    ["Objects and transients", [
+      ["SIMBAD, 2′", `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${ra}+${sd}&Radius=2&Radius.unit=arcmin`],
+      ["NED, 2′", `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&in_csys=Equatorial&in_equinox=J2000&ra=${ra}&dec=${dec}&radius=2`],
+      ["VizieR, 1′", `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-c=${ra}%20${sd}&-c.rm=1`],
+      ["TNS, 30″", `https://www.wis-tns.org/search?ra=${ra}&decl=${dec}&radius=30&coords_unit=arcsec`],
+      ["ALeRCE (ZTF)", `https://alerce.online/?ra=${ra}&dec=${dec}&radius=30`],
+    ]],
+  ];
+  document.getElementById("fd-links").innerHTML = groups.map(([title, links]) => `<div><h3>${esc(title)}</h3><ul>${links.map(([label, url]) =>
+    `<li><a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a></li>`).join("")}</ul></div>`).join("");
+}
+
+/* ---------------- exports ---------------- */
+function niceScale(arcminAcross) {
+  const target = arcminAcross / 5;
+  const steps = [5 / 60, 10 / 60, 15 / 60, 30 / 60, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  return steps.reduce((best, s) => (Math.abs(s - target) < Math.abs(best - target) ? s : best), steps[0]);
+}
+
+async function exportPNG(button) {
+  if (!S.aladin) return;
+  button.disabled = true;
+  try {
+    const withCats = document.getElementById("fd-png-cats").checked;
+    const catLayers = withCats ? [] : [...S.catLayers.values()].flatMap((e) => e.layers);
+    for (const layer of catLayers) try { layer.hide(); } catch { /* gone */ }
+    let url;
+    try {
+      if (catLayers.length) await new Promise((r) => setTimeout(r, 120));
+      url = await S.aladin.getViewDataURL({ format: "image/png", logo: false });
+    } finally { for (const layer of catLayers) try { layer.show(); } catch { /* gone */ } }
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const [vw] = S.aladin.getSize(), k = img.width / vw;
+    const t = S.target, fovX = S.aladin.getFov()[0] * 60, light = S.look === "negative";
+    const pad = Math.round(20 * k), head = Math.round(78 * k);
+    const legend = legendItems();
+    const perRow = Math.max(1, Math.floor((img.width - 2 * pad) / (190 * k)));
+    const foot = Math.round((Math.ceil(legend.length / perRow) * 22 + 46) * k);
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width + 2 * pad;
+    canvas.height = img.height + head + foot;
+    const ctx = canvas.getContext("2d");
+    const ink = light ? "#111318" : "#f3f4f7", muted = light ? "#555b68" : "#9aa0ae";
+    ctx.fillStyle = light ? "#ffffff" : "#0c0d11";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = ink;
+    ctx.font = `700 ${Math.round(22 * k)}px Inter, system-ui, sans-serif`;
+    ctx.fillText(`${t.name} · DOT / DFOT finding chart`, pad, Math.round(32 * k));
+    ctx.fillStyle = muted;
+    ctx.font = `${Math.round(13.5 * k)}px Inter, system-ui, sans-serif`;
+    const p = pointing();
+    const line2 = `Target ${fmtRA(t.ra)} ${fmtDec(t.dec)} (J2000)${t.radius ? ` · error radius ${fmtRadius(t.radius)}` : ""}${S.dx || S.dy || S.pa ? ` · pointing ${fmtRA(p.ra)} ${fmtDec(p.dec)}${S.pa ? `, PA ${S.pa}°` : ""}` : ""}`;
+    ctx.fillText(line2, pad, Math.round(54 * k));
+    ctx.fillText(`${document.getElementById("fd-map-title").textContent} · ${fmtArcmin(fovX)} across · north up, east left · made ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`, pad, Math.round(72 * k));
+    ctx.drawImage(img, pad, head);
+    // Compass (top right) and scale bar (bottom left) on the image.
+    const cx = pad + img.width - 46 * k, cy = head + 50 * k, len = 30 * k;
+    ctx.strokeStyle = "#ffffff"; ctx.fillStyle = "#ffffff"; ctx.lineWidth = 2 * k;
+    ctx.shadowColor = "rgba(0,0,0,.8)"; ctx.shadowBlur = 4 * k;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - len); ctx.moveTo(cx, cy); ctx.lineTo(cx - len, cy); ctx.stroke();
+    ctx.font = `700 ${Math.round(13 * k)}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = "center"; ctx.fillText("N", cx, cy - len - 6 * k);
+    ctx.textAlign = "right"; ctx.fillText("E", cx - len - 5 * k, cy + 5 * k);
+    const scale = niceScale(fovX), px = scale / fovX * img.width;
+    const sx = pad + 18 * k, sy = head + img.height - 22 * k;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + px, sy); ctx.moveTo(sx, sy - 5 * k); ctx.lineTo(sx, sy + 5 * k); ctx.moveTo(sx + px, sy - 5 * k); ctx.lineTo(sx + px, sy + 5 * k); ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.fillText(scale >= 1 ? `${scale}′` : `${Math.round(scale * 60)}″`, sx + px / 2, sy - 9 * k);
+    ctx.shadowBlur = 0; ctx.textAlign = "left";
+    // Legend under the image.
+    ctx.font = `${Math.round(13 * k)}px Inter, system-ui, sans-serif`;
+    legend.forEach((item, i) => {
+      const x = pad + (i % perRow) * 190 * k, y = head + img.height + 24 * k + Math.floor(i / perRow) * 22 * k;
+      ctx.strokeStyle = item.color; ctx.fillStyle = item.color; ctx.lineWidth = 2 * k;
+      if (item.square) ctx.strokeRect(x, y - 9 * k, 11 * k, 11 * k); else { ctx.beginPath(); ctx.arc(x + 5.5 * k, y - 3.5 * k, 5 * k, 0, 2 * Math.PI); ctx.fill(); }
+      ctx.fillStyle = ink; ctx.fillText(item.label, x + 18 * k, y);
+    });
+    ctx.fillStyle = muted;
+    ctx.font = `${Math.round(11.5 * k)}px Inter, system-ui, sans-serif`;
+    ctx.fillText("DOT GRB Alerts · images via CDS Aladin Lite / HiPS · DFOT 4K×4K field size assumed unless edited", pad, canvas.height - 14 * k);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${t.name.replace(/[^\w.+-]+/g, "_")}_finding_chart.png`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+    }, "image/png");
+  } catch {
+    button.textContent = "Could not capture the view";
+    setTimeout(() => { button.textContent = "Download chart PNG"; }, 2500);
+  } finally { button.disabled = false; }
+}
+
+function legendItems() {
+  const items = [{ label: "Target", color: ink().target }, ...circleLegend()];
+  for (const f of FIELDS) if (S.on.has(f.key)) items.push({ label: `${f.short} ${fmtSide(fieldSize(f))}`, color: fcol(f), square: true });
+  if (document.getElementById("fd-png-cats").checked) for (const spec of CATS) if (S.cats.has(spec.key)) items.push({ label: spec.name, color: spec.color });
+  return items;
+}
+
+function exportRegions() {
+  const t = S.target, p = pointing(), lines = [
+    "# Region file format: DS9 version 4.1",
+    `# ${t.name} · DOT GRB Alerts finder · ${new Date().toISOString()}`,
+    'global width=2 font="helvetica 11 bold roman"',
+    "fk5",
+    `point(${t.ra.toFixed(6)},${t.dec.toFixed(6)}) # point=cross 20 color=white text={${t.name.replace(/[{}]/g, "")}}`,
+  ];
+  for (const c of t.circles) lines.push(`circle(${c.ra.toFixed(6)},${c.dec.toFixed(6)},${c.r.toFixed(2)}") # color=${c.best ? "cyan" : "gray"} text={${(c.label || "position").replace(/[{}]/g, "")}}`);
+  for (const c of t.cps) lines.push(`circle(${c.ra.toFixed(6)},${c.dec.toFixed(6)},${Math.max(c.r || 0, 1).toFixed(2)}") # color=magenta text={GCN ${c.circular}}`);
+  const plan = S.mosaic ? mosaicPlan() : null;
+  for (const f of FIELDS) {
+    if (!S.on.has(f.key)) continue;
+    const side = fieldSize(f), name = f.name.replace("×", "x");
+    const tiles = [];
+    if (plan && plan.field === f) {
+      for (let i = 0; i < plan.n; i++) for (let j = 0; j < plan.n; j++) tiles.push([(i - (plan.n - 1) / 2) * 0.9 * side, (j - (plan.n - 1) / 2) * 0.9 * side]);
+    } else tiles.push([0, 0]);
+    tiles.forEach(([cx, cy], i) => {
+      const pts = fieldCorners(p, side, S.pa, cx, cy).map(([a, b]) => `${a.toFixed(6)},${b.toFixed(6)}`).join(",");
+      lines.push(`polygon(${pts}) # color=${f.color} text={${name}${tiles.length > 1 ? ` ${i + 1}` : ""}}`);
+    });
+  }
+  const blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${t.name.replace(/[^\w.+-]+/g, "_")}_DOT_fields.reg`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+}
+
+/* ---------------- URL state ---------------- */
+let stateTimer = null;
+function rememberState() {
+  clearTimeout(stateTimer);
+  stateTimer = setTimeout(() => {
+    if (!S.target) return;
+    const t = S.target, fov = S.aladin && S.userView ? S.aladin.getFov()[0] : null;
+    const defaults = FIELDS.filter((f) => f.on).map((f) => f.key).join(",");
+    const fields = FIELDS.filter((f) => S.on.has(f.key)).map((f) => f.key).join(",");
+    setUrlParams({
+      id: t.kind === "trigger" ? t.id : "",
+      ra: t.kind === "custom" ? t.ra.toFixed(6) : "", dec: t.kind === "custom" ? t.dec.toFixed(6) : "",
+      name: t.kind === "custom" && !/^\d\d:\d\d/.test(t.name) ? t.name : "",
+      survey: S.survey && S.survey !== S.defaultSurvey ? S.survey : "", look: S.look === "negative" ? "neg" : "",
+      blend: S.blend, mix: S.blend && S.mix !== 50 ? S.mix : "",
+      fields: fields === defaults ? "" : fields || "none", pa: S.pa || "", dx: S.dx || "", dy: S.dy || "",
+      dfot4k: S.sizes.dfot4k || "", mosaic: S.mosaic ? "1" : "",
+      cat: [...S.cats].sort().join(",") === [...DEFAULT_CATS].sort().join(",") ? "" : [...S.cats].join(",") || "none",
+      fov: fov ? (fov * 60).toFixed(2) : "",
+    });
+  }, 300);
+}
+
+function readState() {
+  const q = urlParams();
+  const fields = q.get("fields");
+  if (fields) S.on = new Set(fields === "none" ? [] : fields.split(",").filter((k) => FIELDS.some((f) => f.key === k)));
+  const cats = q.get("cat");
+  if (cats) S.cats = new Set(cats === "none" ? [] : cats.split(",").filter((k) => CATS.some((c) => c.key === k)));
+  S.pa = ((Math.round(Number(q.get("pa")) || 0) % 360) + 360) % 360;
+  S.dx = Math.round(Number(q.get("dx")) || 0); S.dy = Math.round(Number(q.get("dy")) || 0);
+  const size = Number(q.get("dfot4k"));
+  if (size >= 1 && size <= 120) S.sizes.dfot4k = size;
+  if (SURVEY_BY_ID.has(q.get("survey"))) S.survey = q.get("survey");
+  if (q.get("look") === "neg") S.look = "negative";
+  if (SURVEY_BY_ID.has(q.get("blend"))) S.blend = q.get("blend");
+  const mix = Number(q.get("mix"));
+  if (mix >= 0 && mix <= 100 && q.has("mix")) S.mix = mix;
+  S.mosaic = q.get("mosaic") === "1";
+  const fov = Number(q.get("fov"));
+  S.urlFov = fov > 0 && fov <= 10800 ? fov / 60 : null;
+  return { id: q.get("id"), ra: q.get("ra"), dec: q.get("dec"), name: q.get("name"), q: q.get("q") };
+}
+
+/* ---------------- choosing a target ---------------- */
+function message(text, bad = false) {
+  const node = document.getElementById("fd-msg");
+  node.textContent = text;
+  node.classList.toggle("bad", bad);
+}
+
+async function setTarget(target, { keepView = false } = {}) {
+  S.target = target;
+  if (!keepView) { S.dx = 0; S.dy = 0; S.mosaic = false; S.survey = ""; S.urlFov = null; }
+  S.userView = Boolean(S.urlFov);
+  document.getElementById("fd-trigger").value = target.kind === "trigger" ? target.id : "";
+  if (target.kind === "custom") document.getElementById("fd-query").value = target.name;
+  document.title = `${target.name} · Finder · DOT GRB Alerts`;
+  renderSummary();
+  S.coverage = await checkCoverage(target.ra, target.dec);
+  S.defaultSurvey = pickDefaultSurvey();
+  if (!S.survey) S.survey = S.defaultSurvey;
+  fillSurveySelects();
+  renderStamps();
+  renderLinks();
+  if (!S.aladin) return;
+  S.aladin.gotoRaDec(target.ra, target.dec);
+  const fov = S.urlFov || defaultFov();
+  S.urlFov = null;
+  applySurvey(false);
+  S.aladin.setFoV(fov);
+  holdFov(fov);
+  drawCircles();
+  drawFields();
+  renderZoom();
+  updateReadout();
+  // Catalogue cones follow the view: wait for the field of view to settle.
+  setTimeout(reloadCatalogs, 600);
+  rememberState();
+}
+
+function fillTriggerSelect() {
+  const select = document.getElementById("fd-trigger");
+  const usable = S.index.filter((e) => e.ra !== null && e.ra !== undefined);
+  const fine = usable.filter((e) => (e.radius_arcsec || 0) <= 3600), coarse = usable.filter((e) => (e.radius_arcsec || 0) > 3600);
+  const option = (e) => `<option value="${esc(e.id)}">${esc(e.event_name || e.name)} · ${esc(MISSION_SHORT[mission(e.instrument)])} · ±${esc(fmtRadius(e.radius_arcsec))}${e.counterpart ? " · counterpart" : ""}</option>`;
+  select.innerHTML = `<option value="">Custom position</option><optgroup label="Positions under 1°">${fine.map(option).join("")}</optgroup>`
+    + (coarse.length ? `<optgroup label="Large error regions">${coarse.map(option).join("")}</optgroup>` : "");
+}
+
+async function chooseTrigger(id, opts) {
+  message("");
+  try { await setTarget(await triggerTarget(id), opts); }
+  catch { message("Could not load that trigger's position.", true); }
+}
+
+async function submitQuery(text) {
+  const raw = text.trim();
+  if (!raw) return;
+  const trigger = findTrigger(raw);
+  if (trigger) { await chooseTrigger(trigger.id); return; }
+  const pos = parseCoords(raw);
+  if (pos) { message(""); await setTarget(customTarget(pos.ra, pos.dec)); return; }
+  message(`Looking up “${raw}”…`);
+  try {
+    const found = await resolveName(raw);
+    if (!found) { message(`No object called “${raw}” was found by SIMBAD, NED or VizieR.`, true); return; }
+    message(`${found.name}: resolved by CDS Sesame.`);
+    await setTarget(customTarget(found.ra, found.dec, found.name));
+  } catch { message("The name resolver could not be reached. Try coordinates instead.", true); }
+}
+
+/* ---------------- wiring ---------------- */
+function wire() {
+  document.getElementById("fd-form").addEventListener("submit", (event) => { event.preventDefault(); submitQuery(document.getElementById("fd-query").value); });
+  document.getElementById("fd-trigger").addEventListener("change", (event) => { if (event.target.value) chooseTrigger(event.target.value); });
+  document.getElementById("fd-zoom").addEventListener("click", (event) => {
+    const b = event.target.closest("[data-fov]");
+    if (!b || !S.aladin) return;
+    const p = pointing();
+    S.aladin.gotoRaDec(p.ra, p.dec);
+    holdFov(Number(b.dataset.fov));
+    S.userView = true;
+  });
+  const pa = document.getElementById("fd-pa"), paOut = document.getElementById("fd-pa-out");
+  pa.addEventListener("input", () => { S.pa = Number(pa.value); paOut.textContent = `${S.pa}°`; drawFields(); rememberState(); });
+  const move = document.getElementById("fd-move"), note = document.getElementById("fd-move-note");
+  const setMoving = (on) => { S.moving = on; move.setAttribute("aria-pressed", String(on)); note.hidden = !on; document.getElementById("fd-aladin").classList.toggle("moving", on); };
+  move.addEventListener("click", () => setMoving(!S.moving));
+  document.getElementById("fd-move-done").addEventListener("click", () => setMoving(false));
+  document.getElementById("fd-reset").addEventListener("click", () => {
+    S.dx = 0; S.dy = 0; drawFields(); rememberState();
+    if (S.aladin) S.aladin.gotoRaDec(S.target.ra, S.target.dec);
+  });
+  document.getElementById("fd-mosaic").addEventListener("change", (event) => {
+    S.mosaic = event.target.checked; drawFields(); rememberState();
+    if (S.mosaic) holdFov(defaultFov());
+  });
+  document.getElementById("fd-survey").addEventListener("change", (event) => { S.survey = event.target.value; applySurvey(); renderLinks(); rememberState(); });
+  document.getElementById("fd-blend").addEventListener("change", (event) => { S.blend = event.target.value; applyBlend(); rememberState(); });
+  const mix = document.getElementById("fd-blend-mix"), mixOut = document.getElementById("fd-blend-out");
+  mix.addEventListener("input", () => {
+    S.mix = Number(mix.value); mixOut.textContent = `${S.mix}%`;
+    const layer = S.aladin && S.aladin.getOverlayImageLayer("blend");
+    if (layer) try { layer.setOpacity(S.mix / 100); } catch { /* not ready */ }
+    rememberState();
+  });
+  document.getElementById("fd-look").addEventListener("click", (event) => {
+    const b = event.target.closest("[data-look]");
+    if (!b) return;
+    S.look = b.dataset.look;
+    for (const x of document.querySelectorAll("#fd-look button")) x.setAttribute("aria-pressed", String(x === b));
+    applySurvey(); rememberState();
+  });
+  const depth = document.getElementById("fd-contrast"), depthOut = document.getElementById("fd-contrast-out");
+  depth.addEventListener("input", () => { S.depth = Number(depth.value); depthOut.textContent = String(S.depth); styleNegative(S.negativeLayer); });
+  document.getElementById("fd-grid").addEventListener("change", (event) => {
+    S.grid = event.target.checked;
+    if (!S.aladin) return;
+    try { if (S.grid) S.aladin.showCooGrid(); else S.aladin.hideCooGrid(); } catch { /* old API */ }
+  });
+  document.getElementById("fd-cat-reload").addEventListener("click", reloadCatalogs);
+  document.getElementById("fd-png").addEventListener("click", (event) => exportPNG(event.currentTarget));
+  document.getElementById("fd-reg").addEventListener("click", exportRegions);
+  document.getElementById("fd-link").addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    clearTimeout(stateTimer);
+    rememberState();
+    setTimeout(async () => {
+      await copyText(location.href, null);
+      button.textContent = "Link copied";
+      setTimeout(() => { button.textContent = "Copy link"; }, 1600);
+    }, 350);
+  });
+  document.getElementById("fd-stamps").addEventListener("click", (event) => {
+    const b = event.target.closest("[data-survey]");
+    if (!b || !b.dataset.survey) return;
+    S.survey = b.dataset.survey; S.look = "colour";
+    for (const x of document.querySelectorAll("#fd-look button")) x.setAttribute("aria-pressed", String(x.dataset.look === "colour"));
+    document.getElementById("fd-survey").value = S.survey;
+    applySurvey(); rememberState();
+    document.querySelector(".fd-map-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  const near = document.getElementById("fd-near");
+  const focusRow = (tr) => {
+    const row = near._rows && near._rows[Number(tr.dataset.i)];
+    if (!row || !S.aladin) return;
+    S.layers.flash.removeAll();
+    S.layers.flash.addSources([A.source(row.ra, row.dec, {})]);
+    S.aladin.gotoRaDec(row.ra, row.dec);
+    if (S.aladin.getFov()[0] > 0.1) holdFov(4 / 60);
+    document.querySelector(".fd-map-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  near.addEventListener("click", (event) => {
+    const copy = event.target.closest("[data-copy]");
+    if (copy) { copyText(copy.dataset.copy, copy); copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy"; }, 1200); return; }
+    const tr = event.target.closest("tr[data-i]");
+    if (tr) focusRow(tr);
+  });
+  near.addEventListener("keydown", (event) => { const tr = event.target.closest("tr[data-i]"); if (tr && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); focusRow(tr); } });
+  document.getElementById("fd-summary").addEventListener("click", (event) => { const b = event.target.closest("[data-copy]"); if (b) copyText(b.dataset.copy, b); });
+}
+
+async function main() {
+  const want = readState();
+  wire();
+  renderCatList();
+  renderFieldList();
+  fillSurveySelects();
+  document.getElementById("fd-pa").value = S.pa;
+  document.getElementById("fd-pa-out").textContent = `${S.pa}°`;
+  for (const x of document.querySelectorAll("#fd-look button")) x.setAttribute("aria-pressed", String(x.dataset.look === S.look));
+  document.getElementById("fd-blend-mix").value = S.mix;
+  document.getElementById("fd-blend-out").textContent = `${S.mix}%`;
+  try {
+    const index = await fetchJSON("data/events.json");
+    S.index = index.events || [];
+    S.minAlt = index.min_alt || 30;
+    setFooterUpdated(index.generated);
+  } catch { S.index = []; }
+  fillTriggerSelect();
+  try { await startAladin(); }
+  catch {
+    document.getElementById("fd-aladin").innerHTML = `<div class="aladin-fallback">Aladin Lite could not load. The stamps, links and catalogue links below still work.</div>`;
+  }
+  const keep = { keepView: true };
+  if (want.id) { await chooseTrigger(want.id, keep); return; }
+  const ra = Number(want.ra), dec = Number(want.dec);
+  if (want.ra && want.dec && ra >= 0 && ra < 360 && Math.abs(dec) <= 90) { await setTarget(customTarget(ra, dec, want.name || ""), keep); return; }
+  if (want.q) { document.getElementById("fd-query").value = want.q; await submitQuery(want.q); return; }
+  // Default: the newest trigger with a usable position, preferring one with a counterpart or a small error circle.
+  const pick = S.index.find((e) => e.ra !== null && e.ra !== undefined && (e.counterpart || (e.radius_arcsec || 1e9) <= 900))
+    || S.index.find((e) => e.ra !== null && e.ra !== undefined);
+  if (pick) await chooseTrigger(pick.id, keep);
+  else await setTarget(customTarget(0, 0, ""), keep);
+}
+
+main();

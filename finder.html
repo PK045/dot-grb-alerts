@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finder · DOT GRB Alerts</title>
+  <meta name="description" content="Gamma-ray burst triggers from NASA GCN, checked for visibility from the 3.6 m Devasthal Optical Telescope.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DOT GRB Alerts">
+  <meta property="og:title" content="DOT GRB Alerts · Finder">
+  <meta property="og:description" content="Finding charts for the 3.6 m DOT and 1.3 m DFOT: survey images, every instrument field and the catalogues needed to plan a pointing.">
+  <meta property="og:image" content="https://pk045.github.io/dot-grb-alerts/assets/og-home.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0c0d11">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <script>try{var t=localStorage.getItem("dot-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><defs><linearGradient id="brand-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2c36"/><stop offset="1" stop-color="#0e0f13"/></linearGradient><linearGradient id="brand-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7af0cf"/><stop offset=".5" stop-color="#6fd6f2"/><stop offset="1" stop-color="#b197fc"/></linearGradient></defs><rect x=".5" y=".5" width="33" height="33" rx="9.5" fill="url(#brand-bg)" stroke="rgba(255,255,255,.14)"/><circle cx="17" cy="17" r="4.2" fill="url(#brand-fg)"/><g stroke="url(#brand-fg)" stroke-width="1.8" stroke-linecap="round"><path d="M17 5.5v4M17 24.5v4M5.5 17h4M24.5 17h4M9 9l2.6 2.6M22.4 22.4L25 25M25 9l-2.6 2.6M11.6 22.4L9 25"/></g></svg>
+        <span>DOT GRB Alerts<small>3.6 m Devasthal Optical Telescope · ARIES</small></span>
+      </a>
+      <nav>
+        <a href="./">Triggers</a>
+        <a href="finder.html" class="active">Finder</a>
+        <a href="stats.html" class="hide-sm">Stats</a>
+        <a href="./#about" class="hide-sm">About</a>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch to light theme">
+          <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
+          <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.6A8.3 8.3 0 0 1 9.4 4a8.3 8.3 0 1 0 10.6 10.6z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+      <main class="wrap fd" id="main">
+    <section class="fd-hero">
+      <div>
+        <div class="eyebrow">Finding charts</div>
+        <h1>Finder</h1>
+        <p class="lede">Survey images with every 3.6 m DOT and 1.3 m DFOT field drawn to scale, catalogue sources around the target, and a chart to take to the telescope. Pick a trigger or type any position or object name.</p>
+      </div>
+      <form class="fd-target" id="fd-form" autocomplete="off">
+        <label class="field"><span>Trigger</span>
+          <select id="fd-trigger"><option value="">Loading triggers…</option></select>
+        </label>
+        <label class="field"><span>Or a position or name</span>
+          <span class="fd-query"><input id="fd-query" type="text" spellcheck="false" placeholder="13:45:28.3 +34:12:05 · 206.37 34.20 · NGC 4993"><button class="btn" type="submit">Go</button></span>
+        </label>
+        <p class="fd-msg" id="fd-msg" role="status"></p>
+      </form>
+    </section>
+
+    <section class="fd-summary" id="fd-summary" aria-live="polite"></section>
+
+    <div class="fd-grid">
+      <section class="card fd-map-card">
+        <header>
+          <h2 id="fd-map-title">Sky</h2>
+          <div class="seg fd-zoom" id="fd-zoom" role="group" aria-label="Zoom to"></div>
+        </header>
+        <div class="body">
+          <div class="fd-map-wrap">
+            <div id="fd-aladin"><div class="aladin-fallback">Loading Aladin Lite…</div></div>
+            <div class="fd-overlay-note" id="fd-move-note" hidden>Click the sky to move the pointing · <button type="button" class="linkish" id="fd-move-done">Done</button></div>
+          </div>
+          <div class="legend fd-legend" id="fd-legend"></div>
+          <div class="fd-actions">
+            <button class="btn small" id="fd-png" type="button" title="The current view with a title, legend, compass and scale bar">Download chart PNG</button>
+            <label class="mini check" title="Draw the catalogue markers on the PNG too"><input type="checkbox" id="fd-png-cats"> with catalogue markers</label>
+            <button class="btn small" id="fd-reg" type="button" title="Fields, error circles and target as a SAOImage DS9 region file">DS9 regions</button>
+            <button class="btn small" id="fd-link" type="button" title="Copy a link to this exact view">Copy link</button>
+            <span class="fd-readout mono" id="fd-readout"></span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="fd-panel">
+        <section class="card">
+          <header><h2>Instrument fields</h2><span class="hint">Drawn to scale</span></header>
+          <div class="body">
+            <ul class="fd-fields" id="fd-fields"></ul>
+            <div class="fd-row">
+              <label class="fd-slider"><span>Position angle</span><input type="range" id="fd-pa" min="0" max="359" step="1" value="0" aria-label="Position angle, north through east"><output id="fd-pa-out">0°</output></label>
+            </div>
+            <div class="fd-row fd-buttons">
+              <button class="btn small" id="fd-move" type="button" aria-pressed="false">Move pointing</button>
+              <button class="btn small" id="fd-reset" type="button">Centre on target</button>
+              <label class="mini check" id="fd-mosaic-wrap"><input type="checkbox" id="fd-mosaic"> <span id="fd-mosaic-label">Mosaic</span></label>
+            </div>
+            <p class="fd-note" id="fd-offset"></p>
+          </div>
+        </section>
+
+        <section class="card">
+          <header><h2>Image</h2><span class="hint" id="fd-cover-hint"></span></header>
+          <div class="body">
+            <label class="field"><span>Survey</span><select id="fd-survey"></select></label>
+            <div class="fd-row">
+              <div class="seg" id="fd-look" role="group" aria-label="Look">
+                <button type="button" data-look="colour" aria-pressed="true">Colour</button>
+                <button type="button" data-look="negative" aria-pressed="false">Negative</button>
+              </div>
+              <label class="mini check"><input type="checkbox" id="fd-grid"> Grid</label>
+            </div>
+            <label class="fd-slider" id="fd-contrast-row" hidden><span>Depth</span><input type="range" id="fd-contrast" min="3" max="60" value="43" aria-label="Depth of the negative: higher shows fainter sources"><output id="fd-contrast-out">43</output></label>
+            <label class="field"><span>Blend with</span><select id="fd-blend"><option value="">Nothing</option></select></label>
+            <label class="fd-slider" id="fd-blend-row" hidden><span>Mix</span><input type="range" id="fd-blend-mix" min="0" max="100" value="50" aria-label="Blend opacity"><output id="fd-blend-out">50%</output></label>
+          </div>
+        </section>
+
+        <section class="card">
+          <header><h2>Catalogues</h2><button class="btn small" id="fd-cat-reload" type="button" title="Query again around the current view">Refresh</button></header>
+          <div class="body">
+            <ul class="fd-cats" id="fd-cats"></ul>
+            <p class="fd-note">Click a marker for its full row. Queries go from your browser to CDS (VizieR, SIMBAD) and NED.</p>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="card" id="fd-near-card">
+      <header><h2>Sources near the target</h2><span class="hint" id="fd-near-hint">Turn on a catalogue to list sources</span></header>
+      <div class="body">
+        <div class="fd-alerts" id="fd-alerts"></div>
+        <div class="table-scroll"><table class="data-table fd-near" id="fd-near"></table></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header><h2>Across the spectrum</h2><span class="hint" id="fd-stamps-hint"></span></header>
+      <div class="body"><div class="fd-stamps" id="fd-stamps"></div></div>
+    </section>
+
+    <section class="card">
+      <header><h2>Cutouts and other viewers</h2><span class="hint">Open in a new tab</span></header>
+      <div class="body"><div class="fd-links" id="fd-links"></div></div>
+    </section>
+  </main>
+
+  <footer class="site"><div class="wrap"><span>DOT GRB Alerts · ARIES Nainital</span><span>Images: <a href="https://aladin.cds.unistra.fr/" target="_blank" rel="noopener">Aladin Lite</a> and HiPS surveys (CDS), <a href="https://www.legacysurvey.org/" target="_blank" rel="noopener">DESI Legacy Surveys</a>. Catalogues: VizieR, SIMBAD, NED.</span><span id="updated"></span></div></footer>
+
+  <script src="assets/common.js"></script>
+  <script src="assets/finder.js"></script>
+</body>
+</html>
