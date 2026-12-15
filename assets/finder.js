@@ -93,7 +93,7 @@ const CATS = [
   { key: "ned", name: "NED", note: "Extragalactic objects and redshifts", ned: true,
     color: "#67e8f9", shape: "cross", size: 12, maxR: 30, type: ["prefname_type", "Type", "type"], id: ["prefname", "Object Name", "Object_Name"], z: ["z", "Redshift"] },
 ];
-const DEFAULT_CATS = ["ls10", "glade"];
+const DEFAULT_CATS = []; // nothing ticked until the user picks a catalogue
 
 /* ---------------- state ---------------- */
 const S = {
