@@ -1,7 +1,7 @@
 /* Trigger list, live sky panel, upcoming windows and sky map. */
 "use strict";
 
-const state = { events: [], aliasesById: {}, minAlt: 30, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
+const state = { events: [], aliasesById: {}, minAlt: 20, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
 const OBSERVABLE = new Set(["now", "later", "upcoming", "next"]);
 const STATUS_ORDER = { now: 0, later: 1, upcoming: 2, next: 3, none: 4, below: 5, pending: 6 };
 
@@ -316,7 +316,7 @@ function bindPlan() {
 }
 
 /* ---------------- sky map ---------------- */
-const mapState = { proj: null, layer: null, colors: null, minAlt: 30, slider: null, followNow: true };
+const mapState = { proj: null, layer: null, colors: null, minAlt: 20, slider: null, followNow: true };
 
 function renderSkyMap(events, minAlt) {
   const proj = hammerProjection(920, 470);
@@ -567,12 +567,13 @@ async function main() {
     data = await fetchJSON("data/events.json");
   } catch (error) {
     document.getElementById("rows").innerHTML = `<tr><td colspan="8"><div class="notice-box">No data yet. The observer publishes <code>data/events.json</code> after its first trigger.</div></td></tr>`;
-    renderSkyMap([], 30);
+    renderSkyMap([], 20);
     return;
   }
-  const minAlt = data.min_alt || 30;
+  const minAlt = data.min_alt || 20;
   state.minAlt = minAlt;
   for (const node of document.querySelectorAll("#min-alt, .min-alt")) node.textContent = minAlt;
+  for (const node of document.querySelectorAll(".min-alt-dfot")) node.textContent = data.min_alt_dfot || 30;
   applyData(data);
   const missions = [...new Set(state.events.map((e) => mission(e.instrument)))].sort();
   const select = document.getElementById("mission");

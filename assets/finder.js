@@ -97,7 +97,7 @@ const DEFAULT_CATS = ["ls10", "glade"];
 
 /* ---------------- state ---------------- */
 const S = {
-  aladin: null, index: [], minAlt: 30, target: null, coverage: null,
+  aladin: null, index: [], minAlt: 20, dfotAlt: 30, target: null, coverage: null,
   dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)),
   survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
   cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false, hosts: {}, lsMag: 23,
@@ -863,12 +863,18 @@ function tonightText(ra, dec) {
   const { evening, morning } = report.twilight.astronomical;
   if (!evening || !morning) return `<span class="v">—</span>`;
   const track = darkTrack(ra, dec, evening.getTime(), morning.getTime(), S.minAlt);
+  const spans = (t) => t.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
   if (!track.windows.length) {
     const peak = track.best ? track.best.alt : null;
-    return `<span class="v bad">Not above ${S.minAlt}° in dark time</span><span class="s">${peak !== null ? `Highest ${peak.toFixed(0)}° tonight` : ""}</span>`;
+    return `<span class="v bad">Not above ${S.minAlt}° (DOT) in dark time</span><span class="s">${peak !== null ? `Highest ${peak.toFixed(0)}° tonight` : ""}</span>`;
   }
-  const w = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
-  return `<span class="v good">${w} IST</span><span class="s">Highest ${track.best.alt.toFixed(0)}° at ${fmtIST(new Date(track.best.t), "time")} · Moon ${track.moonSep.toFixed(0)}° away${track.moonUp ? "" : " (set)"}</span>`;
+  // DFOT needs a higher altitude than DOT; give its own window when it differs.
+  let dfot = "";
+  if (S.dfotAlt > S.minAlt) {
+    const t2 = darkTrack(ra, dec, evening.getTime(), morning.getTime(), S.dfotAlt);
+    dfot = t2.windows.length ? ` · DFOT (≥ ${S.dfotAlt}°) ${spans(t2)}` : ` · DFOT: never above ${S.dfotAlt}°`;
+  }
+  return `<span class="v good">DOT ${spans(track)} IST</span><span class="s">Highest ${track.best.alt.toFixed(0)}° at ${fmtIST(new Date(track.best.t), "time")} · Moon ${track.moonSep.toFixed(0)}° away${track.moonUp ? "" : " (set)"}${dfot}</span>`;
 }
 
 function stampFovArcmin() {
@@ -1267,7 +1273,7 @@ async function main() {
   try {
     const index = await fetchJSON("data/events.json");
     S.index = index.events || [];
-    S.minAlt = index.min_alt || 30;
+    S.minAlt = index.min_alt || 20; S.dfotAlt = index.min_alt_dfot || 30;
     setFooterUpdated(index.generated);
   } catch { S.index = []; }
   fillTriggerSelect();

@@ -10,7 +10,7 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 - **Devasthal right now:** sky phase (day, twilight or night), local and sidereal time, and when dark time starts or ends.
 - **Tonight at Devasthal:** a night bar from sunset to sunrise, civil, nautical and astronomical twilight times, dark and Moon-free hours, and the Moon's phase, rise and set. Below it, an hourly cloud forecast for Devasthal from [Open-Meteo](https://open-meteo.com/) (a free weather model, not a measurement), with humidity and wind.
 - **Tonight's plan:** every recent trigger DOT can reach tonight, in order of rising, with its window, best time and altitude, Moon distance, forecast cloud during the window and DOT imaging verdict. You can download it as CSV or print it for the night observer.
-- **Sky map:** the whole sky with the region DOT can reach (Sun below −18°, target above 30°). Every trigger is plotted, and a slider moves through the night.
+- **Sky map:** the whole sky with the region DOT can reach (Sun below −18°, target above 20°). Every trigger is plotted, and a slider moves through the night.
 - **Trigger list:** every GRB the observer classified, with its status (observable now, later, next night, or out of reach), error radius and DOT window. You can search by GRB name, trigger ID, alias or date (`/` focuses the search), filter the list and scroll through it. The search and filters are kept in the address, so a filtered list can be shared. Each row shows a mission badge, a tag when a counterpart is known and the redshift when a Circular reports one; triggers that are new or changed since your last visit are marked.
 - **Sky map colours:** colour the points by DOT status or by mission.
 - **Finder** (`finder.html`): a full page for planning a pointing on any trigger, position or object name (names are resolved by CDS Sesame).
@@ -29,7 +29,7 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 - **Which DOT instrument?** For the current error circle, each instrument (4K×4K Imager, ADFOSC, TANSPEC, TIRCAM2) is rated as one pointing, tight fit, mosaic, too large, or needs an optical ID.
 - **Finding chart:** a negative survey image (Pan-STARRS1 r north of −29.5°, DSS2 red further south, from the CDS hips2fits service) with the target, the error circle, the chosen DOT instrument's field, a compass and a scale bar. Download it as a PNG for the telescope, or open the trigger in the Finder for every DOT and DFOT field and the catalogues.
 - **Visibility from DOT:** pick any night with the date control (or step night by night, jump to the trigger night or tonight); the Sky context follows the same night.
-  - altitude and airmass through the night, with the 30° limit and the 86° zenith limit;
+  - altitude and airmass through the night, with the DOT 20° limit, the DFOT 30° limit and the 86° zenith limit;
   - a Moon-distance strip;
   - transit, current altitude, highest point while dark and closest Moon.
 - **Sky view:**
@@ -68,7 +68,7 @@ The JSON files are public and can be used directly, e.g. `data/events.json`.
 
 ## Notes
 
-- The DOT window needs the Sun below −18° and the target at least 30° above the horizon. The 86° zenith limit is shown as a warning, not a rule.
+- The DOT window needs the Sun below −18° and the target at least 20° above the horizon (`OBSERVABILITY.MIN_ALTITUDE`). The 1.3 m DFOT needs 30° (`DFOT_MIN_ALTITUDE`); it is drawn on the altitude chart and the Finder gives its window, but statuses and alerts use the DOT limit. The 86° zenith limit is shown as a warning, not a rule.
 - Instrument fields of view and the triage rules are approximate planning aids. Check the instrument pages before observing.
 - Positions and Circulars come from GCN as published. Always check the original Circular before acting on it.
 - When a Circular gives a counterpart at least twice as sharp as any position alerted so far, and DOT can reach it in the next two nights, the observer sends a "Now actionable from DOT" alert by Telegram and email with the window, the expected brightness range and the redshift if known.

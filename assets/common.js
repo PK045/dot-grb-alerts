@@ -449,7 +449,7 @@ function skyColors() {
 
 /* Per-pixel layer on a canvas: what DOT can reach at a given time, the sky that never
    rises above the limit (hatched), and the filled error region. */
-function createSkyCanvas(canvas, proj, { minAlt = 30, region = null } = {}) {
+function createSkyCanvas(canvas, proj, { minAlt = 20, region = null } = {}) {
   const k = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(proj.width * k);
   canvas.height = Math.round(proj.height * k);
@@ -519,7 +519,7 @@ function regionSamples(ra, dec, radius, count = 800) {
   return out;
 }
 
-function reachableShare(samples, date, minAlt = 30) {
+function reachableShare(samples, date, minAlt = 20) {
   let hit = 0;
   for (const [ra, dec] of samples) if (altitudeJ2000(ra, dec, date) >= minAlt) hit++;
   return hit / samples.length;
@@ -607,7 +607,7 @@ function bestImagingVerdict(radiusArcsec) {
 }
 
 /* A target through one night's dark time: windows above minAlt, best moment, Moon at that moment. */
-function darkTrack(ra, dec, start, end, minAlt = 30, stepMinutes = 5) {
+function darkTrack(ra, dec, start, end, minAlt = 20, stepMinutes = 5) {
   const windows = [];
   let open = null, best = null;
   for (let t = start; t <= end; t += stepMinutes * 60000) {

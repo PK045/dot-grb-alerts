@@ -7,7 +7,7 @@ const KIND_LABEL = {
   counterpart_confirmation: "Counterpart confirmed",
 };
 let record = null;
-let minAlt = 30;
+let minAlt = 20, dfotAlt = 30;
 // What the address bar remembers: night, time, sky tab, zoom and instrument field.
 const view = { night: "", t: "", tab: "", zoom: "", inst: null, pa: 0, mosaic: null };
 
@@ -183,6 +183,7 @@ function renderChart(vis = record.visibility) {
   }
   parts.push(`<text x="${L + pw + 8}" y="${T - 10}">airmass</text>`);
   parts.push(`<line class="limit" x1="${L}" x2="${L + pw}" y1="${ya(minAlt)}" y2="${ya(minAlt)}"/>`);
+  if (dfotAlt !== minAlt) parts.push(`<line class="limit-dfot" x1="${L}" x2="${L + pw}" y1="${ya(dfotAlt)}" y2="${ya(dfotAlt)}"/>`);
 
   // Moon-distance strip: shaded below 30°, where scattered moonlight matters most.
   parts.push(`<rect x="${L}" y="${ys(30)}" width="${pw}" height="${ys(0) - ys(30)}" fill="var(--red)" opacity=".1"/>`);
@@ -286,6 +287,7 @@ function renderChart(vis = record.visibility) {
     ? `Night of ${fmtIST(vis.night[0], "date")} · computed in your browser`
     : `Computed ${fmtIST(vis.computed)} IST for the best position`;
   document.getElementById("limit-label").textContent = `DOT limit ${minAlt}°`;
+  document.getElementById("limit-dfot-label").textContent = `DFOT limit ${dfotAlt}°`;
   renderVisStats(vis, { target, sun, sep, moon, timeAt });
   renderWindows(vis);
 }
@@ -1060,7 +1062,8 @@ async function main() {
       <form class="empty-search" action="./" method="get"><input type="search" name="q" value="${esc(id.replace(/^GRB_/, "").slice(0, 6))}" aria-label="Search triggers"><button class="btn" type="submit">Search triggers</button></form>`;
     return;
   }
-  try { minAlt = (await fetchJSON("data/events.json")).min_alt || 30; } catch { /* default */ }
+  try { const idx = await fetchJSON("data/events.json"); minAlt = idx.min_alt || 20; dfotAlt = idx.min_alt_dfot || 30; } catch { /* defaults */ }
+  for (const node of document.querySelectorAll(".min-alt")) node.textContent = minAlt;
   readViewParams();
   document.getElementById("loading").hidden = true;
   document.getElementById("content").hidden = false;

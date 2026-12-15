@@ -442,6 +442,7 @@ table.events tbody tr:last-child td { border-bottom: 0; }
 .chart text { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
 .chart .axis { stroke: var(--line); }
 .chart .limit { stroke: var(--amber); stroke-dasharray: 5 5; stroke-width: 1.2; }
+.chart .limit-dfot { stroke: var(--teal); stroke-dasharray: 2 4; stroke-width: 1.4; stroke-linecap: round; }
 .chart .target { stroke: var(--accent); stroke-width: 3; fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .chart .moon { stroke: var(--moon); stroke-width: 2; fill: none; stroke-dasharray: 6 5; }
 .chart .window { fill: var(--green); opacity: .14; }
@@ -452,6 +453,7 @@ table.events tbody tr:last-child td { border-bottom: 0; }
 .chart-legend .l-target::before { background: var(--accent); }
 .chart-legend .l-moon::before { background: repeating-linear-gradient(90deg, var(--moon) 0 6px, transparent 6px 10px); }
 .chart-legend .l-limit::before { background: repeating-linear-gradient(90deg, var(--amber) 0 5px, transparent 5px 10px); }
+.chart-legend .l-limit-dfot::before { background: repeating-linear-gradient(90deg, var(--teal) 0 2px, transparent 2px 5px); }
 .chart-legend .l-window::before { background: var(--green); opacity: .45; height: 10px; vertical-align: -1px; }
 .windows { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
 .windows li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); }
