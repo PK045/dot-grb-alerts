@@ -68,7 +68,11 @@ const STAMPS = [
 /* ---------------- catalogues ---------------- */
 // maxR: largest cone (arcmin) asked for, so dense catalogues stay quick.
 const CATS = [
-  { key: "ls", name: "Legacy Surveys DR8", note: "Galaxies and stars with photometric redshifts (Duncan 2022)", viz: ["VII/292/south", "VII/292/north"],
+  { key: "ls10", name: "Legacy Surveys DR10", note: "Tractor sources with g r i z, 8′ around a trigger", lsfile: "dr10", layer: "ls-dr10",
+    color: "#38bdf8", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "gmag", "zmag", "imag"], type: ["type"], id: ["id"] },
+  { key: "ls11", name: "Legacy Surveys DR11", note: "Tractor sources with g r i z, 8′ around a trigger", lsfile: "dr11", layer: "ls-dr11",
+    color: "#818cf8", shape: "square", size: 6, maxR: 8, mag: ["rmag", "gmag", "zmag", "imag"], type: ["type"], id: ["id"] },
+  { key: "ls", name: "Legacy Surveys DR8 photo-z", note: "Photometric redshifts (Duncan 2022)", viz: ["VII/292/south", "VII/292/north"],
     color: "#38bdf8", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
   { key: "gaia", name: "Gaia DR3", note: "Stars: parallax and proper motion", viz: ["I/355/gaiadr3"],
     color: "#e5e7eb", shape: "square", size: 9, maxR: 12, mag: ["Gmag"], id: ["Source", "DR3Name"] },
@@ -89,14 +93,14 @@ const CATS = [
   { key: "ned", name: "NED", note: "Extragalactic objects and redshifts", ned: true,
     color: "#67e8f9", shape: "cross", size: 12, maxR: 30, type: ["prefname_type", "Type", "type"], id: ["prefname", "Object Name", "Object_Name"], z: ["z", "Redshift"] },
 ];
-const DEFAULT_CATS = ["ls", "glade"];
+const DEFAULT_CATS = ["ls10", "glade"];
 
 /* ---------------- state ---------------- */
 const S = {
   aladin: null, index: [], minAlt: 30, target: null, coverage: null,
   dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)),
   survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
-  cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false, hosts: {},
+  cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false, hosts: {}, lsMag: 23,
   layers: {},
 };
 const fieldSize = (f) => f.size;
@@ -622,6 +626,61 @@ async function fetchSimbad(ra, dec, radiusArcmin) {
   }).filter(Boolean);
 }
 
+/* DR10/DR11 sources: the observer fetches them for each well-localised trigger (data/lscat/<id>.json),
+   because the Legacy Survey viewer does not let other sites read its catalogues. */
+const lsFiles = new Map();
+function lsFile(id) {
+  if (!lsFiles.has(id)) {
+    lsFiles.set(id, fetch(`data/lscat/${encodeURIComponent(id)}.json`, { cache: "no-cache" })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
+  return lsFiles.get(id);
+}
+
+function lsRows(file, layer) {
+  const cols = file.columns, at = (name) => cols.indexOf(name);
+  const [iRa, iDec, iType, iG, iR, iI, iZ, iBrick, iObj] = ["ra", "dec", "type", "g", "r", "i", "z", "brick", "objid"].map(at);
+  return (file.layers[layer] || []).map((row) => {
+    const data = { id: `${row[iBrick]}-${row[iObj]}`, type: row[iType] };
+    for (const [band, i] of [["g", iG], ["r", iR], ["i", iI], ["z", iZ]]) if (row[i] !== null && row[i] !== undefined) data[`${band}mag`] = row[i];
+    return { ra: row[iRa], dec: row[iDec], data };
+  });
+}
+
+function lsViewerLink(spec, ra, dec) {
+  return `https://www.legacysurvey.org/viewer?ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&layer=${spec.layer}&zoom=15&sources-${spec.lsfile}`;
+}
+
+function loadLsFile(spec) {
+  const t = S.target, link = lsViewerLink(spec, t.ra, t.dec);
+  const entry = { layers: [], spec, done: false, count: 0, failed: 0, radius: 8, ra: t.ra, dec: t.dec };
+  S.catLayers.set(spec.key, entry);
+  const end = (html, cls = "") => { entry.done = true; setCatState(spec.key, html, cls); renderNear(); };
+  if (t.kind !== "trigger") { end(`<span title="Sources are fetched only for triggers; for any position, DR8 photo-z queries VizieR">Triggers only</span> · <a href="${esc(link)}" target="_blank" rel="noopener">open viewer ↗</a>`, "muted"); return; }
+  setCatState(spec.key, `<span class="spin" aria-hidden="true"></span>Loading`, "muted");
+  lsFile(t.id).then((file) => {
+    if (S.catLayers.get(spec.key) !== entry) return;
+    if (!file || !file.layers[spec.lsfile]) {
+      const why = (t.radius || 0) > 600 ? "Error circle too wide for a source list" : "Not fetched yet for this trigger";
+      end(`<span title="${esc(why)}">Not available</span> · <a href="${esc(link)}" target="_blank" rel="noopener">open viewer ↗</a>`, "muted");
+      return;
+    }
+    if (!file.layers[spec.lsfile].length) { end(`<span title="The survey has no sources within ${file.radius_arcmin}′ of the target">Not covered here</span>`, "muted"); return; }
+    const layer = A.catalog({ name: spec.name, color: spec.color, sourceSize: spec.size, shape: spec.shape, onClick: "showPopup" });
+    S.aladin.addCatalog(layer);
+    // The deep DR10/DR11 lists bury the image, so markers stop at the chosen r magnitude.
+    const all = lsRows(file, spec.lsfile);
+    const magOf = (d) => d.rmag ?? Math.min(d.gmag ?? 99, d.imag ?? 99, d.zmag ?? 99);
+    const shown = S.lsMag >= 99 ? all : all.filter((r) => magOf(r.data) <= S.lsMag);
+    layer.addSources(shown.map((r) => A.source(r.ra, r.dec, r.data)));
+    entry.layers.push(layer);
+    entry.count = shown.length;
+    entry.radius = file.radius_arcmin;
+    const n = (v) => v.toLocaleString("en-GB");
+    end(`<a href="${esc(link)}" target="_blank" rel="noopener" title="Within ${file.radius_arcmin}′ of the target, fetched ${esc(file.fetched.slice(0, 10))}">${S.lsMag >= 99 ? n(all.length) : `${n(shown.length)} of ${n(all.length)}`} in ${file.radius_arcmin}′</a>`);
+  });
+}
+
 function vizierLink(spec, ra, dec, radiusArcmin) {
   if (spec.simbad) return `${simbadHost()}/simbad/sim-coo?Coord=${ra.toFixed(5)}+${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`;
   if (spec.ned) return `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&in_csys=Equatorial&in_equinox=J2000&ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&radius=${radiusArcmin.toFixed(2)}`;
@@ -631,6 +690,7 @@ function vizierLink(spec, ra, dec, radiusArcmin) {
 function loadCatalog(spec) {
   if (!S.aladin || !S.target) return;
   dropCatalog(spec.key);
+  if (spec.lsfile) { loadLsFile(spec); return; }
   const [ra, dec] = S.aladin.getRaDec();
   if ((spec.decMin !== undefined && dec < spec.decMin) || (spec.decMax !== undefined && dec > spec.decMax)) {
     setCatState(spec.key, "Not covered here", "muted");
@@ -767,7 +827,7 @@ function renderAlerts(all) {
   const dotFields = FIELDS.filter((f) => f.dot && S.on.has(f.key));
   const widest = dotFields.length ? Math.max(...dotFields.map(fieldSize)) : 0;
   if (widest) {
-    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "tmass", "smss", "ls"].includes(r.key)
+    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
       && angularDistance(p.ra, p.dec, r.ra, r.dec) * 60 <= widest * 0.71)
       .sort((a, b) => a.info.mag - b.info.mag);
     if (bright.length) {
@@ -1000,6 +1060,7 @@ function rememberState() {
       fields: fields === defaults ? "" : fields || "none", pa: S.pa || "", dx: S.dx || "", dy: S.dy || "",
       mosaic: S.mosaic ? "1" : "",
       cat: [...S.cats].sort().join(",") === [...DEFAULT_CATS].sort().join(",") ? "" : [...S.cats].join(",") || "none",
+      lsmag: S.lsMag === 23 ? "" : String(S.lsMag),
       fov: fov ? (fov * 60).toFixed(2) : "",
     });
   }, 300);
@@ -1010,6 +1071,8 @@ function readState() {
   const fields = q.get("fields");
   if (fields) S.on = new Set(fields === "none" ? [] : fields.split(",").filter((k) => FIELDS.some((f) => f.key === k)));
   const cats = q.get("cat");
+  const lsmag = Number(q.get("lsmag"));
+  if ([21, 22, 23, 24, 99].includes(lsmag)) S.lsMag = lsmag;
   if (cats) S.cats = new Set(cats === "none" ? [] : cats.split(",").filter((k) => CATS.some((c) => c.key === k)));
   S.pa = ((Math.round(Number(q.get("pa")) || 0) % 360) + 360) % 360;
   S.dx = Math.round(Number(q.get("dx")) || 0); S.dy = Math.round(Number(q.get("dy")) || 0);
@@ -1142,6 +1205,13 @@ function wire() {
     try { if (S.grid) S.aladin.showCooGrid(); else S.aladin.hideCooGrid(); } catch { /* old API */ }
   });
   document.getElementById("fd-cat-reload").addEventListener("click", reloadCatalogs);
+  const lsMag = document.getElementById("fd-lsmag");
+  lsMag.value = String(S.lsMag);
+  lsMag.addEventListener("change", () => {
+    S.lsMag = Number(lsMag.value);
+    for (const spec of CATS) if (spec.lsfile && S.cats.has(spec.key)) loadCatalog(spec);
+    rememberState();
+  });
   document.getElementById("fd-png").addEventListener("click", (event) => exportPNG(event.currentTarget));
   document.getElementById("fd-reg").addEventListener("click", exportRegions);
   document.getElementById("fd-link").addEventListener("click", (event) => {

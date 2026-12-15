@@ -117,7 +117,10 @@
           <header><h2>Catalogues</h2><button class="btn small" id="fd-cat-reload" type="button" title="Query again around the current view">Refresh</button></header>
           <div class="body">
             <ul class="fd-cats" id="fd-cats"></ul>
-            <p class="fd-note">Click a marker for its full row. Queries go from your browser to CDS (VizieR, SIMBAD) and NED.</p>
+            <label class="field fd-lsmag"><span>Legacy DR10/DR11 markers</span><select id="fd-lsmag">
+              <option value="21">r ≤ 21</option><option value="22">r ≤ 22</option><option value="23" selected>r ≤ 23</option><option value="24">r ≤ 24</option><option value="99">All sources</option>
+            </select></label>
+            <p class="fd-note">Click a marker for its full row. Legacy DR10/DR11 lists come with each trigger's data; the rest are queried from your browser (VizieR through CDS or a mirror, SIMBAD, SkyMapper, NED).</p>
           </div>
         </section>
       </aside>

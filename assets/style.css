@@ -1055,3 +1055,4 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
 /* Night picker above the visibility chart */
 .night-control.vis-night { margin: 0 0 12px; }
 .night-control[hidden] { display: none; }
+.fd-lsmag { margin: 10px 0 8px; }
