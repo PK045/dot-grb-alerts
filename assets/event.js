@@ -567,6 +567,43 @@ function setupContext() {
   loadNight(view.night || ctx.triggerDate, view.t);
 }
 
+/* ---------------- night picker on the visibility chart ---------------- */
+const tonightDate = () => istDateString(currentNight().start + 6 * 3600000);
+
+/* Show the night that starts on dateStr (IST) in the visibility chart, and in the sky context once it is open. */
+function setVisNight(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || "") || !document.getElementById("chart")) return;
+  if (ctx.slider) { loadNight(dateStr); return; }
+  const trig = triggerNight(), trigDate = istDateString(trig.start);
+  const vis = dateStr === trigDate && trig.vis && trig.vis.curve ? trig.vis : browserVisibility(nightOfDate(dateStr));
+  view.night = dateStr === trigDate ? "" : dateStr;
+  renderChart(vis);
+  syncVisControls(dateStr);
+  rememberView({ night: view.night, t: "" });
+}
+
+function syncVisControls(dateStr) {
+  const input = document.getElementById("vis-date");
+  if (!input) return;
+  input.value = dateStr;
+  document.getElementById("vis-trigger-night").setAttribute("aria-pressed", String(dateStr === istDateString(triggerNight().start)));
+  document.getElementById("vis-tonight").setAttribute("aria-pressed", String(dateStr === tonightDate()));
+}
+
+function setupVisNight() {
+  const best = bestPosition(), box = document.getElementById("vis-night");
+  if (best.ra === null || best.ra === undefined || !document.getElementById("chart")) { box.hidden = true; return; }
+  const current = () => document.getElementById("vis-date").value || istDateString(triggerNight().start);
+  const input = document.getElementById("vis-date");
+  input.addEventListener("change", () => { if (input.value) setVisNight(input.value); });
+  document.getElementById("vis-prev").onclick = () => setVisNight(shiftDateString(current(), -1));
+  document.getElementById("vis-next").onclick = () => setVisNight(shiftDateString(current(), 1));
+  document.getElementById("vis-trigger-night").onclick = () => setVisNight(istDateString(triggerNight().start));
+  document.getElementById("vis-tonight").onclick = () => setVisNight(tonightDate());
+  syncVisControls(view.night || istDateString(triggerNight().start));
+  if (view.night) setVisNight(view.night);
+}
+
 /* Switch the sky view (and the visibility chart) to the night that starts on dateStr (IST). */
 function loadNight(dateStr, hhmm = "") {
   const best = bestPosition(), radius = (best.radius_arcsec || 0) / 3600;
@@ -591,6 +628,7 @@ function loadNight(dateStr, hhmm = "") {
   renderNightText(report, vis);
   renderShareChart(radius);
   renderChart(vis);
+  syncVisControls(dateStr);
   ctx.slider.setRange(ctx.start, ctx.end);
   // Start at the linked time, else now, else the best moment: largest reachable share, then highest centre.
   const score = (p) => p[1] + p[2] / 1000;
@@ -1034,6 +1072,7 @@ async function main() {
   renderCounterpart();
   renderBurstTimeline();
   renderChart();
+  setupVisNight();
   renderTimeline();
   renderCirculars();
   renderImages();

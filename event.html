@@ -119,6 +119,14 @@
         <section class="card">
           <header><h2>Visibility from DOT</h2><span class="hint" id="vis-hint"></span></header>
           <div class="body">
+            <div class="night-control vis-night" id="vis-night">
+              <label for="vis-date">Night of</label>
+              <button class="btn small step" id="vis-prev" type="button" aria-label="Previous night" title="Previous night">‹</button>
+              <input type="date" id="vis-date">
+              <button class="btn small step" id="vis-next" type="button" aria-label="Next night" title="Next night">›</button>
+              <button class="btn small" id="vis-trigger-night" type="button">Trigger night</button>
+              <button class="btn small" id="vis-tonight" type="button">Tonight</button>
+            </div>
             <div style="position:relative" id="chart-wrap"><svg class="chart" id="chart" viewBox="0 0 920 470" role="img" aria-label="Altitude of the target and the Moon through the night"></svg></div>
             <div class="chart-legend"><span class="l-target">Target</span><span class="l-moon">Moon</span><span class="l-limit" id="limit-label">DOT limit</span><span class="l-window">DOT window</span><span class="l-spread" id="spread-legend" hidden>Altitude range of the error circle</span><span class="l-keyhole">Zenith limit 86°</span><span class="l-sep">Moon distance</span></div>
             <div class="vis-stats" id="vis-stats"></div>

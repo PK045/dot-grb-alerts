@@ -1051,3 +1051,7 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
   .fd-sum-item { flex: 1 1 calc(50% - 5px); padding: 10px 12px; }
   .fd-sum-item .v { font-size: 13px; }
 }
+
+/* Night picker above the visibility chart */
+.night-control.vis-night { margin: 0 0 12px; }
+.night-control[hidden] { display: none; }

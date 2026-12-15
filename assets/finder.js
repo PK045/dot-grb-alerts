@@ -5,12 +5,9 @@
 "use strict";
 
 /* ---------------- instruments ---------------- */
-// Square fields, side in arcmin. The DFOT 4K×4K size is not published: the default
-// assumes a 4096-pixel, 15 µm chip at the f/4 focus (39.7″/mm) and can be edited.
-const DFOT4K_DEFAULT = 40.6;
+// Square fields, side in arcmin.
 const FIELDS = [
-  { key: "dfot4k", name: "DFOT 4K×4K CCD", short: "DFOT 4K", tel: "1.3 m DFOT", size: DFOT4K_DEFAULT, color: "#fb923c", dark: "#c2410c", on: true, editable: true },
-  { key: "dfot2k", name: "DFOT 2K×2K CCD", short: "DFOT 2K", tel: "1.3 m DFOT", size: 18, color: "#a3e635", dark: "#4d7c0f", on: false },
+  { key: "dfot", name: "DFOT 2K×2K Imager", short: "DFOT", tel: "1.3 m DFOT", size: 18, color: "#fb923c", dark: "#c2410c", on: true },
   { key: "adfosc", name: "ADFOSC imaging", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", on: true, dot: "ADFOSC" },
   { key: "imager", name: "4K×4K Imager", short: "Imager", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", on: true, dot: "4K×4K Imager" },
   { key: "tircam2", name: "TIRCAM2", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", on: true, dot: "TIRCAM2" },
@@ -97,12 +94,12 @@ const DEFAULT_CATS = ["ls", "glade"];
 /* ---------------- state ---------------- */
 const S = {
   aladin: null, index: [], minAlt: 30, target: null, coverage: null,
-  dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)), sizes: {},
+  dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)),
   survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
   cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false,
   layers: {},
 };
-const fieldSize = (f) => (f.editable && S.sizes[f.key] ? S.sizes[f.key] : f.size);
+const fieldSize = (f) => f.size;
 const fmtSide = (arcmin) => `${Number(arcmin.toFixed(2))}′`;
 
 /* ---------------- geometry ---------------- */
@@ -299,13 +296,18 @@ function holdFov(value) {
   }
 }
 
+/* Width over height of the map: a field of view is set by its width, so a square must fit the height too. */
+function viewAspect() {
+  try { const [w, h] = S.aladin.getSize(); return w > h && h > 0 ? w / h : 1; } catch { return 1; }
+}
+
 function defaultFov() {
   const t = S.target;
   const errDiam = (t.radius || 0) * 2 / 60;
   if (errDiam > 60) return Math.min(180, errDiam / 60 * 1.3);
   const plan = S.mosaic ? mosaicPlan() : null;
   const mosaic = plan ? ((plan.n - 1) * 0.9 * fieldSize(plan.field) + fieldSize(plan.field)) * 1.15 : 0;
-  return Math.max(16, errDiam * 1.35, mosaic) / 60;
+  return Math.min(180 * 60, Math.max(16, errDiam * 1.35, mosaic) * viewAspect()) / 60;
 }
 
 /* ---------------- drawing ---------------- */
@@ -377,17 +379,11 @@ function renderFieldList() {
       <li>
         <label class="fd-field"><input type="checkbox" data-field="${f.key}"><i class="sq" style="border-color:${f.color}"></i>
           <span class="fd-field-name">${esc(f.name)}<small>${esc(f.tel)}</small></span></label>
-        ${f.editable ? `<label class="fd-size" title="Field side in arcmin. Not published: the default assumes 4096 pixels of 15 µm at f/4."><input type="number" min="1" max="120" step="0.1" data-size="${f.key}" aria-label="${esc(f.name)} field side in arcmin">′</label>` : `<span class="fd-size">${esc(fmtSide(f.size))}</span>`}
+        <span class="fd-size">${esc(fmtSide(f.size))}</span>
       </li>`).join("");
     list.addEventListener("change", (event) => {
       const box = event.target.closest("[data-field]");
       if (box) { if (box.checked) S.on.add(box.dataset.field); else S.on.delete(box.dataset.field); drawFields(); renderZoom(); rememberState(); }
-      const size = event.target.closest("[data-size]");
-      if (size) {
-        const v = Number(size.value);
-        if (v >= 1 && v <= 120) S.sizes[size.dataset.size] = v; else { delete S.sizes[size.dataset.size]; size.value = FIELDS.find((f) => f.key === size.dataset.size).size; }
-        drawFields(); renderZoom(); rememberState();
-      }
     });
     list.dataset.ready = "1";
   }
@@ -395,7 +391,6 @@ function renderFieldList() {
     box.checked = S.on.has(box.dataset.field);
     box.nextElementSibling.style.borderColor = fcol(FIELDS.find((f) => f.key === box.dataset.field));
   }
-  for (const input of list.querySelectorAll("[data-size]")) if (document.activeElement !== input) input.value = fieldSize(FIELDS.find((f) => f.key === input.dataset.size));
   const plan = mosaicPlan(), wrap = document.getElementById("fd-mosaic-wrap");
   wrap.hidden = !plan;
   if (plan) {
@@ -830,7 +825,7 @@ async function exportPNG(button) {
     });
     ctx.fillStyle = muted;
     ctx.font = `${Math.round(11.5 * k)}px Inter, system-ui, sans-serif`;
-    ctx.fillText("DOT GRB Alerts · images via CDS Aladin Lite / HiPS · DFOT 4K×4K field size assumed unless edited", pad, canvas.height - 14 * k);
+    ctx.fillText("DOT GRB Alerts · images via CDS Aladin Lite / HiPS", pad, canvas.height - 14 * k);
     canvas.toBlob((blob) => {
       if (!blob) return;
       const link = document.createElement("a");
@@ -899,7 +894,7 @@ function rememberState() {
       survey: S.survey && S.survey !== S.defaultSurvey ? S.survey : "", look: S.look === "negative" ? "neg" : "",
       blend: S.blend, mix: S.blend && S.mix !== 50 ? S.mix : "",
       fields: fields === defaults ? "" : fields || "none", pa: S.pa || "", dx: S.dx || "", dy: S.dy || "",
-      dfot4k: S.sizes.dfot4k || "", mosaic: S.mosaic ? "1" : "",
+      mosaic: S.mosaic ? "1" : "",
       cat: [...S.cats].sort().join(",") === [...DEFAULT_CATS].sort().join(",") ? "" : [...S.cats].join(",") || "none",
       fov: fov ? (fov * 60).toFixed(2) : "",
     });
@@ -914,8 +909,6 @@ function readState() {
   if (cats) S.cats = new Set(cats === "none" ? [] : cats.split(",").filter((k) => CATS.some((c) => c.key === k)));
   S.pa = ((Math.round(Number(q.get("pa")) || 0) % 360) + 360) % 360;
   S.dx = Math.round(Number(q.get("dx")) || 0); S.dy = Math.round(Number(q.get("dy")) || 0);
-  const size = Number(q.get("dfot4k"));
-  if (size >= 1 && size <= 120) S.sizes.dfot4k = size;
   if (SURVEY_BY_ID.has(q.get("survey"))) S.survey = q.get("survey");
   if (q.get("look") === "neg") S.look = "negative";
   if (SURVEY_BY_ID.has(q.get("blend"))) S.blend = q.get("blend");
@@ -1004,7 +997,7 @@ function wire() {
     if (!b || !S.aladin) return;
     const p = pointing();
     S.aladin.gotoRaDec(p.ra, p.dec);
-    holdFov(Number(b.dataset.fov));
+    holdFov(Math.min(180, Number(b.dataset.fov) * viewAspect()));
     S.userView = true;
   });
   const pa = document.getElementById("fd-pa"), paOut = document.getElementById("fd-pa-out");

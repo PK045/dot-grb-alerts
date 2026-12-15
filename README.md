@@ -15,7 +15,7 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 - **Sky map colours:** colour the points by DOT status or by mission.
 - **Finder** (`finder.html`): a full page for planning a pointing on any trigger, position or object name (names are resolved by CDS Sesame).
   - Survey images through Aladin Lite: DESI Legacy Surveys DR10/DR11 (colour and g, r, i, z), Pan-STARRS1, SDSS, DES, DECaPS, SkyMapper, ZTF, DSS2, 2MASS, VISTA VVV, unWISE, AllWISE, GALEX, ROSAT and Mellinger. Surveys that do not cover the position are marked, and the default is the deepest one that does (Legacy Surveys first).
-  - Every instrument field drawn to scale at the same pointing and position angle: DOT 4K×4K Imager (6.5′), ADFOSC (13.6′), TIRCAM2 (1.44′), the TANSPEC slit viewer (1′), and the 1.3 m DFOT 4K×4K (≈40.6′) and 2K×2K (18′) CCDs. The DFOT 4K×4K size is not published: the default assumes a 4096-pixel, 15 µm chip at the f/4 focus and can be edited. Click the sky to move the pointing (for example to keep a bright star out), and turn on a mosaic of the best DOT field when the error circle needs one.
+  - Every instrument field drawn to scale at the same pointing and position angle: DOT 4K×4K Imager (6.5′), ADFOSC (13.6′), TIRCAM2 (1.44′), the TANSPEC slit viewer (1′), and the 1.3 m DFOT 2K×2K imager (18′). Click the sky to move the pointing (for example to keep a bright star out), and turn on a mosaic of the best DOT field when the error circle needs one.
   - A *Negative* look (a single band in reversed grey scale, with a depth slider) for printing, and *Blend* to fade a second survey over the first.
   - Catalogues on the image, queried from your browser: Legacy Surveys DR8 sources with photometric redshifts (VizieR VII/292), Gaia DR3, Pan-STARRS1, SDSS DR16, SkyMapper DR4, 2MASS, GLADE+ galaxies, Milliquas quasars, SIMBAD and NED. A table lists the sources closest to the target with separation, magnitude, redshift and type; click a row to show it. The page warns about stars brighter than 11 mag in the DOT field and names the nearest object with a redshift.
   - Postage stamps from the Legacy Surveys to ROSAT, a "Download chart PNG" (title, legend, compass, scale bar), a DS9 region file of every field and error circle, Legacy Survey FITS and JPEG cutouts, links to other viewers, and the dashboard's usual **Copy link**.
@@ -28,7 +28,7 @@ A live dashboard of gamma-ray burst triggers from [NASA GCN](https://gcn.nasa.go
 - **Burst timeline:** notices, sharper positions, the DOT alert, Circulars and DOT windows on one log-time axis from T0. Click a Circular's dot to open it.
 - **Which DOT instrument?** For the current error circle, each instrument (4K×4K Imager, ADFOSC, TANSPEC, TIRCAM2) is rated as one pointing, tight fit, mosaic, too large, or needs an optical ID.
 - **Finding chart:** a negative survey image (Pan-STARRS1 r north of −29.5°, DSS2 red further south, from the CDS hips2fits service) with the target, the error circle, the chosen DOT instrument's field, a compass and a scale bar. Download it as a PNG for the telescope, or open the trigger in the Finder for every DOT and DFOT field and the catalogues.
-- **Visibility from DOT:**
+- **Visibility from DOT:** pick any night with the date control (or step night by night, jump to the trigger night or tonight); the Sky context follows the same night.
   - altitude and airmass through the night, with the 30° limit and the 86° zenith limit;
   - a Moon-distance strip;
   - transit, current altitude, highest point while dark and closest Moon.
