@@ -69,14 +69,14 @@ const STAMPS = [
 // maxR: largest cone (arcmin) asked for, so dense catalogues stay quick.
 const CATS = [
   { key: "ls", name: "Legacy Surveys DR8", note: "Galaxies and stars with photometric redshifts (Duncan 2022)", viz: ["VII/292/south", "VII/292/north"],
-    color: "#38bdf8", shape: "circle", size: 11, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
+    color: "#38bdf8", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
   { key: "gaia", name: "Gaia DR3", note: "Stars: parallax and proper motion", viz: ["I/355/gaiadr3"],
     color: "#e5e7eb", shape: "square", size: 9, maxR: 12, mag: ["Gmag"], id: ["Source", "DR3Name"] },
-  { key: "ps1", name: "Pan-STARRS1 DR1", note: "grizy photometry, north of −30°", viz: ["II/349/ps1"], decMin: -31,
-    color: "#a78bfa", shape: "circle", size: 9, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
+  { key: "ps1", name: "Pan-STARRS1 DR1", note: "grizy photometry, north of −30°", viz: ["II/349/ps1"], cdsOnly: true, decMin: -31,
+    color: "#a78bfa", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
   { key: "sdss", name: "SDSS DR16", note: "ugriz photometry, spectroscopic redshifts", viz: ["V/154/sdss16"],
-    color: "#34d399", shape: "circle", size: 9, maxR: 8, mag: ["rpmag", "rmag", "gpmag"], z: ["zsp", "zph", "z"], type: ["class", "Class", "cl"], id: ["objID", "SDSS16"] },
-  { key: "smss", name: "SkyMapper DR4", note: "Southern sky photometry", viz: ["II/379/smssdr4"], decMax: 16,
+    color: "#34d399", shape: "circle", size: 6, maxR: 8, mag: ["rpmag", "rmag", "gpmag"], z: ["zsp", "zph", "z"], type: ["class", "Class", "cl"], id: ["objID", "SDSS16"] },
+  { key: "smss", name: "SkyMapper DR4", note: "Southern sky photometry", viz: ["II/379/smssdr4"], skymapper: true, decMax: 16,
     color: "#fbbf24", shape: "circle", size: 9, maxR: 8, mag: ["rPSF", "r_psf", "rmag", "gPSF"], id: ["ObjectId", "object_id"] },
   { key: "tmass", name: "2MASS PSC", note: "J H Ks: TIRCAM2 and TANSPEC planning", viz: ["II/246/out"],
     color: "#f87171", shape: "triangle", size: 10, maxR: 12, mag: ["Jmag", "Hmag", "Kmag"], id: ["2MASS"] },
@@ -96,7 +96,7 @@ const S = {
   aladin: null, index: [], minAlt: 30, target: null, coverage: null,
   dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)),
   survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
-  cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false,
+  cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false, hosts: {},
   layers: {},
 };
 const fieldSize = (f) => f.size;
@@ -189,16 +189,9 @@ async function triggerTarget(id) {
   const c = record.counterpart, best = record.best || {};
   const main = c ? { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec } : best;
   if (main.ra === null || main.ra === undefined) throw new Error("no position");
-  const circles = [], seen = new Set();
-  for (const p of record.positions || []) {
-    if (p.ra === null || p.ra === undefined || !p.radius_arcsec) continue;
-    const key = `${p.ra},${p.dec},${p.radius_arcsec}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const isBest = p.ra === best.ra && p.dec === best.dec && p.radius_arcsec === best.radius_arcsec;
-    circles.push({ ra: p.ra, dec: p.dec, r: p.radius_arcsec, color: isBest ? ink().error : ink().old, label: p.instrument || "", best: isBest });
-  }
-  const cps = (record.counterparts || []).map((cp) => ({ ra: cp.ra, dec: cp.dec, r: cp.radius_arcsec, kind: cp.kind, circular: cp.circular }));
+  // Only the latest refined position and its error circle: earlier notices and other Circulars are left out.
+  const circles = main.radius_arcsec ? [{ ra: main.ra, dec: main.dec, r: main.radius_arcsec, label: c ? `GCN ${c.circular}` : best.instrument || "", best: true }] : [];
+  const cps = [];
   return {
     kind: "trigger", id: record.id, name: record.event_name || record.name, alias: record.event_name ? record.name : "",
     ra: main.ra, dec: main.dec, radius: main.radius_arcsec || 0, instrument: record.instrument || "",
@@ -315,7 +308,7 @@ function drawCircles() {
   const t = S.target, L = S.layers;
   L.circles.removeAll(); L.target.removeAll(); L.cps.removeAll();
   for (const c of [...t.circles].sort((a, b) => (a.best ? 1 : 0) - (b.best ? 1 : 0))) {
-    L.circles.add(A.circle(c.ra, c.dec, c.r / 3600, { color: c.color, lineWidth: c.best ? 2.5 : 1.4 }));
+    L.circles.add(A.circle(c.ra, c.dec, c.r / 3600, { color: ink().error, lineWidth: 2.5 }));
   }
   for (const c of t.cps) {
     if (c.r >= 2) L.circles.add(A.circle(c.ra, c.dec, c.r / 3600, { color: ink().cp, lineWidth: 2 }));
@@ -356,9 +349,7 @@ function drawFields() {
 
 function circleLegend() {
   const t = S.target, items = [], best = t.circles.find((c) => c.best);
-  if (best) items.push({ label: `${t.cps.length ? "Notice position" : "Error circle"} ${fmtRadius(best.r)}`, color: ink().error });
-  if (t.circles.some((c) => !c.best)) items.push({ label: "Earlier positions", color: ink().old });
-  if (t.cps.length) items.push({ label: `Counterpart from Circulars${t.radius ? ` ${fmtRadius(t.radius)}` : ""}`, color: ink().cp });
+  if (best) items.push({ label: `Error circle ${fmtRadius(best.r)}${t.basis ? ` · ${t.basis}` : ""}`, color: ink().error });
   return items;
 }
 
@@ -529,10 +520,112 @@ function dropCatalog(key) {
   setCatState(key, "");
 }
 
+/* ---------------- catalogue servers ----------------
+   The main CDS servers refuse some networks (and Aladin's own loaders only use them), so race CDS
+   against its mirrors once per visit and send every query to the first one that answers. */
+const SERVERS = {
+  vizier: { hosts: ["https://vizier.cds.unistra.fr", "https://vizier.idia.ac.za", "https://vizier.cfa.harvard.edu"],
+    probe: (h) => `${h}/viz-bin/votable?-source=I/355/gaiadr3&-c=${encodeURIComponent("0 0")}&-c.rm=1&-out.max=1&-out=Source`,
+    // A mirror without its own copy of a table passes the query on to CDS and reports an error when that fails.
+    ok: (text) => /<VOTABLE/i.test(text) && !/<html/i.test(text.slice(0, 300)) && !/QUERY_STATUS"\s+value="ERROR"/.test(text) },
+  simbad: { hosts: ["https://simbad.cds.unistra.fr", "https://simbad.cfa.harvard.edu"],
+    probe: (h) => `${h}/simbad/sim-tap/sync?request=doQuery&lang=adql&format=json&query=${encodeURIComponent("SELECT TOP 1 main_id FROM basic")}`,
+    ok: (text) => /"metadata"/.test(text) },
+};
+const serverChoice = {};
+
+function fetchText(url, ms) {
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
+  return fetch(url, { signal: ctrl.signal }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }).finally(() => clearTimeout(timer));
+}
+
+function pickServer(kind) {
+  if (!serverChoice[kind]) {
+    const def = SERVERS[kind];
+    serverChoice[kind] = Promise.any(def.hosts.map((h) => fetchText(def.probe(h), 20000).then((t) => { if (!def.ok(t)) throw new Error("bad reply"); return h; })))
+      .then((host) => { S.hosts[kind] = host; renderLinks(); return host; })
+      .catch(() => { serverChoice[kind] = null; throw new Error(`no ${kind} server answered`); });
+  }
+  return serverChoice[kind];
+}
+
+/* Try the chosen server first, then the others. */
+async function queryServers(kind, makeUrl, check, ms = 45000) {
+  let first = null;
+  try { first = await pickServer(kind); } catch { /* try them all below */ }
+  const hosts = [first, ...SERVERS[kind].hosts.filter((h) => h !== first)].filter(Boolean);
+  let lastError = null;
+  for (const host of hosts) {
+    try {
+      const text = await fetchText(makeUrl(host), ms);
+      if (!check(text)) throw new Error("bad reply");
+      if (host !== S.hosts[kind]) { S.hosts[kind] = host; serverChoice[kind] = Promise.resolve(host); renderLinks(); }
+      return text;
+    } catch (error) { lastError = error; }
+  }
+  throw lastError || new Error("no server");
+}
+
+const vizierHost = () => S.hosts.vizier || SERVERS.vizier.hosts[0];
+const simbadHost = () => S.hosts.simbad || SERVERS.simbad.hosts[0];
+
+/* Rows of the first table in a VOTable (TABLEDATA), as objects keyed by column name. */
+function parseVOTable(text) {
+  const doc = new DOMParser().parseFromString(text, "text/xml");
+  const table = doc.getElementsByTagName("TABLE")[0];
+  if (!table) return [];
+  const names = [...table.getElementsByTagName("FIELD")].map((f) => f.getAttribute("name"));
+  return [...table.getElementsByTagName("TR")].map((tr) => {
+    const row = {};
+    [...tr.getElementsByTagName("TD")].forEach((td, i) => { row[names[i]] = td.textContent.trim(); });
+    return row;
+  });
+}
+
+async function fetchVizier(table, ra, dec, radiusArcmin) {
+  const params = `-source=${encodeURIComponent(table)}&-c=${encodeURIComponent(`${ra.toFixed(6)} ${dec >= 0 ? "+" : ""}${dec.toFixed(6)}`)}` +
+    `&-c.rm=${radiusArcmin.toFixed(3)}&-out.max=5000&-out.add=_RAJ2000,_DEJ2000&-sort=_r&-oc.form=dec`;
+  const text = await queryServers("vizier", (h) => `${h}/viz-bin/votable?${params}`, SERVERS.vizier.ok);
+  return parseVOTable(text).map((row) => {
+    const sra = num(row._RAJ2000), sdec = num(row._DEJ2000);
+    delete row._RAJ2000; delete row._DEJ2000; delete row._r;
+    return sra === null || sdec === null ? null : { ra: sra, dec: sdec, data: row };
+  }).filter(Boolean);
+}
+
+/* SkyMapper's own TAP service: quicker than VizieR and open to other sites. */
+async function fetchSkyMapper(ra, dec, radiusArcmin) {
+  const q = `SELECT TOP 5000 object_id, raj2000, dej2000, g_psf, r_psf, i_psf, z_psf, class_star, flags FROM dr4.master
+    WHERE 1 = CONTAINS(POINT('ICRS', raj2000, dej2000), CIRCLE('ICRS', ${ra}, ${dec}, ${radiusArcmin / 60}))`;
+  const text = await fetchText(`https://api.skymapper.nci.org.au/public/tap/sync?request=doQuery&lang=ADQL&query=${encodeURIComponent(q)}`, 45000);
+  if (!SERVERS.vizier.ok(text)) throw new Error("SkyMapper error");
+  return parseVOTable(text).map((row) => {
+    const sra = num(row.raj2000), sdec = num(row.dej2000);
+    delete row.raj2000; delete row.dej2000;
+    return sra === null || sdec === null ? null : { ra: sra, dec: sdec, data: row };
+  }).filter(Boolean);
+}
+
+async function fetchSimbad(ra, dec, radiusArcmin) {
+  const q = `SELECT TOP 3000 b.main_id, b.ra, b.dec, b.otype AS main_type, b.rvz_redshift, f.V, f.R, f.G,
+    DISTANCE(POINT('ICRS', b.ra, b.dec), POINT('ICRS', ${ra}, ${dec})) AS dist
+    FROM basic AS b LEFT JOIN allfluxes AS f ON f.oidref = b.oid
+    WHERE CONTAINS(POINT('ICRS', b.ra, b.dec), CIRCLE('ICRS', ${ra}, ${dec}, ${radiusArcmin / 60})) = 1 ORDER BY dist`;
+  const text = await queryServers("simbad", (h) => `${h}/simbad/sim-tap/sync?request=doQuery&lang=adql&format=json&query=${encodeURIComponent(q)}`, SERVERS.simbad.ok);
+  const json = JSON.parse(text), names = json.metadata.map((m) => m.name);
+  return json.data.map((values) => {
+    const row = {};
+    names.forEach((n, i) => { if (n !== "dist" && values[i] !== null) row[n] = values[i]; });
+    const sra = num(row.ra), sdec = num(row.dec);
+    delete row.ra; delete row.dec;
+    return sra === null || sdec === null ? null : { ra: sra, dec: sdec, data: row };
+  }).filter(Boolean);
+}
+
 function vizierLink(spec, ra, dec, radiusArcmin) {
-  if (spec.simbad) return `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${ra.toFixed(5)}+${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`;
+  if (spec.simbad) return `${simbadHost()}/simbad/sim-coo?Coord=${ra.toFixed(5)}+${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`;
   if (spec.ned) return `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&in_csys=Equatorial&in_equinox=J2000&ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&radius=${radiusArcmin.toFixed(2)}`;
-  return `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-source=${encodeURIComponent(spec.viz.join(" "))}&-c=${ra.toFixed(5)}%20${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&-c.rm=${radiusArcmin.toFixed(2)}`;
+  return `${spec.cdsOnly ? SERVERS.vizier.hosts[0] : vizierHost()}/viz-bin/VizieR-4?-source=${encodeURIComponent(spec.viz.join(" "))}&-c=${ra.toFixed(5)}%20${dec >= 0 ? "%2B" : ""}${dec.toFixed(5)}&-c.rm=${radiusArcmin.toFixed(2)}`;
 }
 
 function loadCatalog(spec) {
@@ -561,19 +654,30 @@ function loadCatalog(spec) {
     entry.done = true;
     entry.count = entry.layers.reduce((sum, layer) => sum + ((layer.getSources && layer.getSources().length) || 0), 0);
     const link = vizierLink(spec, ra, dec, radius);
-    if (entry.failed === tables.length) setCatState(spec.key, `Could not load · <a href="${esc(link)}" target="_blank" rel="noopener">open ↗</a>`, "bad");
+    if (entry.failed === tables.length) setCatState(spec.key, `<span title="${esc(spec.ned ? "NED answers only its own web pages" : "Only the main CDS server holds this table, and it did not answer")}">Not reachable from this page</span> · <a href="${esc(link)}" target="_blank" rel="noopener">open ↗</a>`, "bad");
     else setCatState(spec.key, `<a href="${esc(link)}" target="_blank" rel="noopener" title="Within ${radius.toFixed(1)}′ of the view centre">${entry.count.toLocaleString("en-GB")}${entry.count >= 9999 ? "+" : ""} in ${radius < 10 ? radius.toFixed(1) : radius.toFixed(0)}′</a>`);
     renderNear();
   };
   const fail = () => { entry.failed += 1; finish(); };
   for (const table of tables) {
-    let layer;
-    try {
-      if (spec.simbad) layer = A.catalogFromSimbad(target, radius / 60, { ...opts }, finish, fail);
-      else if (spec.ned) layer = A.catalogFromNED(target, radius / 60, { ...opts }, finish, fail);
-      else layer = A.catalogFromVizieR(table, target, radius / 60, { ...opts, limit: 5000 }, finish, fail);
-    } catch { fail(); continue; }
-    if (layer) { entry.layers.push(layer); S.aladin.addCatalog(layer); }
+    if (spec.ned) {
+      // NED answers only its own pages, so this works only where Aladin's NED route is reachable.
+      let layer;
+      try { layer = A.catalogFromNED(target, radius / 60, { ...opts }, finish, fail); } catch { fail(); continue; }
+      if (layer) { entry.layers.push(layer); S.aladin.addCatalog(layer); }
+      continue;
+    }
+    const query = spec.simbad ? fetchSimbad(ra, dec, radius)
+      : spec.skymapper ? fetchSkyMapper(ra, dec, radius).catch(() => fetchVizier(table, ra, dec, radius))
+      : fetchVizier(table, ra, dec, radius);
+    query.then((rows) => {
+      if (S.catLayers.get(spec.key) !== entry) return;
+      const layer = A.catalog({ ...opts });
+      S.aladin.addCatalog(layer);
+      layer.addSources(rows.map((r) => A.source(r.ra, r.dec, r.data)));
+      entry.layers.push(layer);
+      finish();
+    }).catch(fail);
   }
 }
 
@@ -735,7 +839,7 @@ function renderLinks() {
       ["Legacy Survey Viewer", `https://www.legacysurvey.org/viewer?ra=${ra}&dec=${dec}&layer=${lsLayer}&zoom=15&mark=${ra},${dec}`],
       [`FITS cutout g r z · 6.5′`, `https://www.legacysurvey.org/viewer/cutout.fits?ra=${ra}&dec=${dec}&layer=${lsLayer}&pixscale=0.262&size=${imgSide}&bands=grz`],
       [`JPEG cutout · 6.5′`, `https://www.legacysurvey.org/viewer/cutout.jpg?ra=${ra}&dec=${dec}&layer=${lsLayer}&pixscale=0.262&size=${imgSide}`],
-      ["Sources and photo-z (VizieR)", `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-source=VII/292&-c=${ra}%20${sd}&-c.rs=60`],
+      ["Sources and photo-z (VizieR)", `${vizierHost()}/viz-bin/VizieR-4?-source=VII/292&-c=${ra}%20${sd}&-c.rs=60`],
     ]],
     ["Other surveys", [
       ["Pan-STARRS1 cutouts", `https://ps1images.stsci.edu/cgi-bin/ps1cutouts?pos=${ra}+${dec}&filter=color&filter=g&filter=r&filter=i&filter=z&filetypes=stack&size=1560&output_size=0&verbose=0&autoscale=99.5`],
@@ -745,9 +849,9 @@ function renderLinks() {
       ["IRSA Finder Chart", `https://irsa.ipac.caltech.edu/applications/finderchart/?__action=table.search&request=${encodeURIComponent(JSON.stringify({ id: "FinderChartQuery", UserTargetWorldPt: `${ra};${dec};EQ_J2000`, imageSizeAndUnit: "0.1" }))}`],
     ]],
     ["Objects and transients", [
-      ["SIMBAD, 2′", `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${ra}+${sd}&Radius=2&Radius.unit=arcmin`],
+      ["SIMBAD, 2′", `${simbadHost()}/simbad/sim-coo?Coord=${ra}+${sd}&Radius=2&Radius.unit=arcmin`],
       ["NED, 2′", `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&in_csys=Equatorial&in_equinox=J2000&ra=${ra}&dec=${dec}&radius=2`],
-      ["VizieR, 1′", `https://vizier.cds.unistra.fr/viz-bin/VizieR-4?-c=${ra}%20${sd}&-c.rm=1`],
+      ["VizieR, 1′", `${vizierHost()}/viz-bin/VizieR-4?-c=${ra}%20${sd}&-c.rm=1`],
       ["TNS, 30″", `https://www.wis-tns.org/search?ra=${ra}&decl=${dec}&radius=30&coords_unit=arcsec`],
       ["ALeRCE (ZTF)", `https://alerce.online/?ra=${ra}&dec=${dec}&radius=30`],
     ]],
