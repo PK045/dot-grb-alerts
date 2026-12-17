@@ -1060,7 +1060,12 @@ function renderLinks() {
     links.push(["SIMBAD", `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${coord}&Radius=${radiusArcmin.toFixed(2)}&Radius.unit=arcmin`]);
     links.push(["NED", `https://ned.ipac.caltech.edu/conesearch?search_type=Near%20Position%20Search&coordinates=${best.ra.toFixed(5)}d%20${best.dec.toFixed(5)}d&radius=${radiusArcmin.toFixed(2)}&in_csys=Equatorial&in_equinox=J2000`]);
   }
-  if (record.event_name) links.push(["GCN Circulars", `https://gcn.nasa.gov/circulars?query=${encodeURIComponent(record.event_name)}`]);
+  // "GRB 261216B" also matches every Circular containing "GRB"; the designation alone
+  // (261216B) finds only this burst. Other names (EP261216a) are already unique.
+  if (record.event_name) {
+    const grb = /^GRB\s*(\d{6}[A-Za-z]*)$/.exec(record.event_name.trim());
+    links.push(["GCN Circulars", `https://gcn.nasa.gov/circulars?query=${encodeURIComponent(grb ? grb[1] : record.event_name)}`]);
+  }
   for (const alias of record.aliases || []) {
     if (/^bn\d{9}$/.test(alias)) links.push([`Fermi GBM data`, `https://heasarc.gsfc.nasa.gov/FTP/fermi/data/gbm/triggers/20${alias.slice(2, 4)}/${alias}/`]);
   }
