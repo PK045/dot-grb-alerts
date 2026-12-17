@@ -719,17 +719,23 @@ function applyTheme() {
 })();
 
 /* ---------------- afterglow brightness ---------------- */
-/* Bands treated as "red" (close to r) when one band alone has too few points. */
+/* Bands close to r. DOT and DFOT usually start in r, so the fade fit tries r/R first,
+   then the other red or unfiltered bands, and blue or infrared bands only after those. */
+const R_BANDS = new Set(["r", "R"]);
 const RED_BANDS = new Set(["r", "R", "clear", "VT_R", "L", "o", "c", "G", "w", "CR"]);
+const bandRank = (band) => R_BANDS.has(band) ? 0 : RED_BANDS.has(band) ? 1 : 2;
 
 const EARLY_SECONDS = 900;   // first 15 min: rising light or a reverse-shock flash, left out when later points exist
 const STEEP_ALPHA = 2.2;     // decay after a jet break, used for the faint end of the range
 
 /* Power-law fade m(t) = a + b·log10(t) from reported detections (photometry rows are
-   {t, mag, band, upper} or the compact [t, mag, band, upper] of events.json). Uses the
-   band with most detections spread in time, else all red bands, else the latest point
-   with the typical decay F ∝ t^-1 (b = 2.5). Detections in the first 15 minutes are
-   left out when later ones exist.
+   {t, mag, band, upper} or the compact [t, mag, band, upper] of events.json), the same
+   rules as fit_decay() in dot_circulars.py. Bands are tried closest to r first: r or R,
+   then other red bands (VT_R, clear, …) one at a time, then all red bands together,
+   then blue or infrared bands; within each, the band with most points. The first with
+   detections spread in time and a fade of α 0.2–3 is used; failing that, the latest
+   red-band detection (else any) with the typical decay F ∝ t^-1 (b = 2.5). Detections
+   in the first 15 minutes are left out when later ones exist.
 
    fit.range(t) gives [bright, faint]: up to the last detection both follow the fit;
    after it the bright end keeps the fitted slope and the faint end steepens to
@@ -744,22 +750,21 @@ function fitDecay(photometry) {
   const spread = (list) => list.length >= 2 && Math.max(...list.map((p) => p.t)) / Math.min(...list.map((p) => p.t)) >= 1.5;
   const byBand = {};
   for (const p of det) (byBand[p.band] ||= []).push(p);
-  let group = Object.entries(byBand).filter(([, list]) => spread(list)).sort((a, b) => b[1].length - a[1].length)[0];
-  let band = group ? group[0] : null, points = group ? group[1] : null;
-  if (!points) {
-    const red = det.filter((p) => RED_BANDS.has(p.band));
-    if (spread(red)) { points = red; band = "r-like"; }
-  }
+  const singles = Object.entries(byBand).filter(([, list]) => spread(list))
+    .sort((a, b) => bandRank(a[0]) - bandRank(b[0]) || b[1].length - a[1].length);
+  const red = det.filter((p) => RED_BANDS.has(p.band));
+  const pooled = spread(red) && new Set(red.map((p) => p.band)).size > 1 ? [["r-like", red]] : [];
+  const candidates = [...singles.filter(([b]) => bandRank(b) < 2), ...pooled, ...singles.filter(([b]) => bandRank(b) === 2)];
   let fit = null;
-  if (points) {
+  for (const [band, points] of candidates) {
     const xs = points.map((p) => Math.log10(p.t)), ys = points.map((p) => p.mag);
     const mx = xs.reduce((s, x) => s + x, 0) / xs.length, my = ys.reduce((s, y) => s + y, 0) / ys.length;
     const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0);
     const b = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0) / sxx;
-    if (b / 2.5 >= 0.2 && b / 2.5 <= 3) fit = { a: my - b * mx, b, band, n: points.length, assumed: false };
+    if (b / 2.5 >= 0.2 && b / 2.5 <= 3) { fit = { a: my - b * mx, b, band, n: points.length, assumed: false }; break; }
   }
   if (!fit) {
-    const last = det.reduce((x, y) => (y.t > x.t ? y : x));
+    const last = (red.length ? red : det).reduce((x, y) => (y.t > x.t ? y : x));
     fit = { a: last.mag - 2.5 * Math.log10(last.t), b: 2.5, band: last.band, n: 1, assumed: true };
   }
   fit.alpha = fit.b / 2.5;
