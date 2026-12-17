@@ -4,7 +4,7 @@
 const KIND_LABEL = {
   notice: "GCN notice", initial: "First DOT alert", detection: "Also detected", refinement: "Refined position",
   candidate: "Counterpart candidate", region: "Search region", gbm_correction: "GBM correction",
-  counterpart_confirmation: "Counterpart confirmed",
+  counterpart_confirmation: "Counterpart confirmed", circular: "From the Circulars",
 };
 let record = null;
 let minAlt = 20, dfotAlt = 30;
@@ -910,7 +910,19 @@ function setupCopyLink() {
 
 /* ---------------- history, Circulars, images, links ---------------- */
 function renderTimeline() {
-  const positions = record.positions || [];
+  // Notice and alert positions, plus the counterpart read from the Circulars (the
+  // position the page uses), placed at the time its Circular came out.
+  const positions = [...(record.positions || [])];
+  const cp = record.counterpart;
+  if (cp) {
+    const n = (cp.circulars || []).length;
+    positions.push({ ra: cp.ra, dec: cp.dec, radius_arcsec: cp.radius_arcsec, instrument: COUNTERPART_LABEL[cp.kind] || "Counterpart",
+      kind: "circular", time: cp.published || "", source: `GCN Circular ${cp.circular}`, source_url: `https://gcn.nasa.gov/circulars/${cp.circular}`,
+      candidate: !!cp.candidate, counterpart: true,
+      tags: ["Best position", cp.candidate ? "Candidate" : "Confirmed", n > 1 ? `${n} Circulars` : ""].filter(Boolean) });
+    positions.sort((a, b) => (Date.parse(a.time) || Infinity) - (Date.parse(b.time) || Infinity));
+  }
+  const best = (entry) => cp ? !!entry.counterpart : isBest(entry);
   const trigger = Date.parse(record.trigger_time);
   let previous = null;
   const items = positions.map((entry) => {
@@ -919,15 +931,16 @@ function renderTimeline() {
     let gain = "";
     if (previous && entry.radius_arcsec && previous > entry.radius_arcsec * 1.05) gain = ` <span class="tag">${(previous / entry.radius_arcsec).toFixed(previous / entry.radius_arcsec >= 10 ? 0 : 1)}× sharper</span>`;
     if (entry.radius_arcsec && (!previous || entry.radius_arcsec < previous)) previous = entry.radius_arcsec;
-    const cls = [isBest(entry) ? "best" : "", entry.candidate ? "candidate" : "", entry.kind === "region" ? "region" : ""].join(" ");
+    const cls = [best(entry) ? "best" : "", entry.candidate ? "candidate" : "", entry.kind === "region" ? "region" : ""].join(" ");
     const source = entry.source_url
       ? `<a href="${esc(entry.source_url)}" target="_blank" rel="noopener">${esc(entry.source)}</a>`
       : esc(entry.source);
     const coords = entry.ra !== null && entry.ra !== undefined ? `<span class="mono">${fmtRA(entry.ra)} ${fmtDec(entry.dec)}</span> · ` : "";
-    const flags = [entry.alerted ? `<span class="tag">Alerted</span>` : "", entry.confidence ? `<span class="tag">${esc(entry.confidence)}</span>` : ""].join(" ");
+    const flags = [...(entry.tags || []).map((tag) => `<span class="tag">${esc(tag)}</span>`),
+      entry.alerted ? `<span class="tag">Alerted</span>` : "", entry.confidence ? `<span class="tag">${esc(entry.confidence)}</span>` : ""].join(" ");
     return `<li class="${cls}"><span class="dot"></span>
       <div class="row1"><span class="inst">${esc(entry.instrument)}</span><span class="muted">${esc(KIND_LABEL[entry.kind] || entry.kind)}</span><span class="radius">${esc(entry.radius_arcsec ? fmtRadius(entry.radius_arcsec) : entry.kind === "region" ? "" : "radius unquoted")}</span>${gain} ${flags}</div>
-      <div class="row2">${coords}${since} · ${fmtIST(entry.time)} IST${source ? ` · ${source}` : ""}</div></li>`;
+      <div class="row2">${coords}${since} · ${entry.time ? `${fmtIST(entry.time)} IST` : ""}${source ? ` · ${source}` : ""}</div></li>`;
   });
   document.getElementById("timeline").innerHTML = items.join("") || `<li class="muted">No positions recorded.</li>`;
   document.getElementById("pos-hint").textContent = `${positions.length} entr${positions.length === 1 ? "y" : "ies"}`;
