@@ -116,7 +116,7 @@ async function drawFindingChart() {
   g.strokeRect(cx - half, cy - half, 2 * half, 2 * half);
   g.setLineDash([]);
   g.fillStyle = "#d9480f"; g.font = "600 20px system-ui, sans-serif"; g.textAlign = "left";
-  g.fillText(`${inst.name}${inst.slit ? " slit-viewer" : ""} ${fmtArcmin(inst.fov)}`, Math.max(FC_LEFT + 8, cx - half + 6), Math.max(FC_TOP + 26, cy - half - 10 < FC_TOP + 26 ? cy - half + 26 : cy - half - 10));
+  g.fillText(`${inst.name} ${fmtArcmin(inst.fov)}`, Math.max(FC_LEFT + 8, cx - half + 6), Math.max(FC_TOP + 26, cy - half - 10 < FC_TOP + 26 ? cy - half + 26 : cy - half - 10));
   // Error circle.
   const r = best.radius_arcsec || 0, rPx = (r / 60) * pxPerArcmin;
   if (rPx >= 10) {

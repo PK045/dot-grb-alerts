@@ -570,7 +570,7 @@ async function copyText(text, button) {
 const DOT_INSTRUMENTS = [
   { name: "4K×4K Imager", fov: 6.5, use: "Optical imaging" },
   { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy" },
-  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR spectroscopy", slit: true },
+  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR imaging (r′ i′ Y J H Ks) and spectroscopy", spec: true },
   { name: "TIRCAM2", fov: 1.44, use: "NIR imaging" },
 ];
 
@@ -580,17 +580,16 @@ function triageInstrument(inst, radiusArcsec) {
   if (!radiusArcsec) return { cls: "unknown", label: "Radius unquoted", note: "No error radius was reported for this position." };
   const r = radiusArcsec / 60, d = 2 * r;
   if (radiusArcsec <= 5) {
-    return { cls: "fit", label: inst.slit ? "Point the slit" : "One pointing",
-      note: inst.slit ? `The ±${fmtRadius(radiusArcsec)} position is sharp enough to put the source on the ${fmtArcmin(inst.fov)} slit-viewer.`
+    return { cls: "fit", label: "One pointing",
+      note: inst.spec ? `A ±${fmtRadius(radiusArcsec)} point source: image it in the ${fmtArcmin(inst.fov)} field, or put it on the slit for a spectrum.`
         : `A ±${fmtRadius(radiusArcsec)} point source: centre it in the ${fmtArcmin(inst.fov)} field.` };
   }
-  if (inst.slit && r > 0.5) {
-    return { cls: "wait", label: "Needs optical ID", note: `Error radius ${fmtArcmin(r)} is larger than the ${fmtArcmin(inst.fov)} slit-viewer; point it once a counterpart is known.` };
-  }
-  if (d <= 0.8 * inst.fov) return { cls: "fit", label: "One pointing", note: `The ${fmtArcmin(d)} error circle fits inside the ${fmtArcmin(inst.fov)} field.` };
-  if (d <= inst.fov) return { cls: "fit", label: "Tight fit", note: `The ${fmtArcmin(d)} error circle just fits the ${fmtArcmin(inst.fov)} field; its edge may be cut.` };
+  // Imaging verdicts; a slit spectrum needs a position good to a few arcsec.
+  const slit = inst.spec ? " A slit spectrum needs a sharper position." : "";
+  if (d <= 0.8 * inst.fov) return { cls: "fit", label: "One pointing", note: `The ${fmtArcmin(d)} error circle fits inside the ${fmtArcmin(inst.fov)} field.${slit}` };
+  if (d <= inst.fov) return { cls: "fit", label: "Tight fit", note: `The ${fmtArcmin(d)} error circle just fits the ${fmtArcmin(inst.fov)} field; its edge may be cut.${slit}` };
   const n = Math.ceil(d / (0.9 * inst.fov)), tiles = n * n;
-  if (n <= 4) return { cls: "mosaic", label: `${n}×${n} mosaic`, note: `About ${tiles} pointings of ${fmtArcmin(inst.fov)} with 10% overlap cover the ${fmtArcmin(d)} circle.` };
+  if (n <= 4) return { cls: "mosaic", label: `${n}×${n} mosaic`, note: `About ${tiles} pointings of ${fmtArcmin(inst.fov)} with 10% overlap cover the ${fmtArcmin(d)} circle.${slit}` };
   return { cls: "large", label: "Too large", note: `The ${fmtArcmin(d)} circle would need ${tiles > 1000 ? "thousands of" : `about ${tiles}`} pointings; wait for a sharper position.` };
 }
 
@@ -599,7 +598,7 @@ function bestImagingVerdict(radiusArcsec) {
   const score = (t) => t.label === "One pointing" ? 0 : t.label === "Tight fit" ? 1
     : t.cls === "mosaic" ? 1 + Number(t.label[0]) : t.cls === "large" ? 50 : 99;
   let best = null;
-  for (const inst of DOT_INSTRUMENTS.filter((i) => !i.slit)) {
+  for (const inst of DOT_INSTRUMENTS) {
     const t = triageInstrument(inst, radiusArcsec);
     if (!best || score(t) < score(best.t)) best = { inst, t };
   }
