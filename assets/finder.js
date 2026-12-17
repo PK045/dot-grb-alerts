@@ -76,8 +76,10 @@ const CATS = [
     color: "#38bdf8", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
   { key: "gaia", name: "Gaia DR3", note: "Stars: parallax and proper motion", viz: ["I/355/gaiadr3"],
     color: "#e5e7eb", shape: "square", size: 9, maxR: 12, mag: ["Gmag"], id: ["Source", "DR3Name"] },
-  { key: "ps1", name: "Pan-STARRS1 DR1", note: "grizy photometry, north of −30°", viz: ["II/349/ps1"], cdsOnly: true, decMin: -31,
-    color: "#a78bfa", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
+  { key: "ps2", name: "Pan-STARRS1 DR2", note: "grizy photometry, north of −30°; also on the VizieR mirrors", viz: ["II/389/ps1_dr2"], decMin: -31,
+    color: "#a78bfa", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID"] },
+  { key: "ps1", name: "Pan-STARRS1 DR1", note: "Older release; only the main CDS server has it", viz: ["II/349/ps1"], cdsOnly: true, decMin: -31,
+    color: "#c4b5fd", shape: "square", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
   { key: "sdss", name: "SDSS DR16", note: "ugriz photometry, spectroscopic redshifts", viz: ["V/154/sdss16"],
     color: "#34d399", shape: "circle", size: 6, maxR: 8, mag: ["rpmag", "rmag", "gpmag"], z: ["zsp", "zph", "z"], type: ["class", "Class", "cl"], id: ["objID", "SDSS16"] },
   { key: "smss", name: "SkyMapper DR4", note: "Southern sky photometry", viz: ["II/379/smssdr4"], skymapper: true, decMax: 16,
@@ -586,10 +588,17 @@ function parseVOTable(text) {
   });
 }
 
-async function fetchVizier(table, ra, dec, radiusArcmin) {
+/* cdsOnly: the table is on the main CDS server only. The mirrors answer such a query
+   with an empty table instead of an error, so they are not asked. */
+async function fetchVizier(table, ra, dec, radiusArcmin, cdsOnly = false) {
   const params = `-source=${encodeURIComponent(table)}&-c=${encodeURIComponent(`${ra.toFixed(6)} ${dec >= 0 ? "+" : ""}${dec.toFixed(6)}`)}` +
     `&-c.rm=${radiusArcmin.toFixed(3)}&-out.max=5000&-out.add=_RAJ2000,_DEJ2000&-sort=_r&-oc.form=dec`;
-  const text = await queryServers("vizier", (h) => `${h}/viz-bin/votable?${params}`, SERVERS.vizier.ok);
+  const url = (h) => `${h}/viz-bin/votable?${params}`;
+  let text;
+  if (cdsOnly) {
+    text = await fetchText(url(SERVERS.vizier.hosts[0]), 45000);
+    if (!SERVERS.vizier.ok(text)) throw new Error("CDS did not answer");
+  } else text = await queryServers("vizier", url, SERVERS.vizier.ok);
   return parseVOTable(text).map((row) => {
     const sra = num(row._RAJ2000), sdec = num(row._DEJ2000);
     delete row._RAJ2000; delete row._DEJ2000; delete row._r;
@@ -729,7 +738,7 @@ function loadCatalog(spec) {
     }
     const query = spec.simbad ? fetchSimbad(ra, dec, radius)
       : spec.skymapper ? fetchSkyMapper(ra, dec, radius).catch(() => fetchVizier(table, ra, dec, radius))
-      : fetchVizier(table, ra, dec, radius);
+      : fetchVizier(table, ra, dec, radius, spec.cdsOnly);
     query.then((rows) => {
       if (S.catLayers.get(spec.key) !== entry) return;
       const layer = A.catalog({ ...opts });
@@ -827,7 +836,7 @@ function renderAlerts(all) {
   const dotFields = FIELDS.filter((f) => f.dot && S.on.has(f.key));
   const widest = dotFields.length ? Math.max(...dotFields.map(fieldSize)) : 0;
   if (widest) {
-    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
+    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "ps2", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
       && angularDistance(p.ra, p.dec, r.ra, r.dec) * 60 <= widest * 0.71)
       .sort((a, b) => a.info.mag - b.info.mag);
     if (bright.length) {
