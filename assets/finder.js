@@ -76,10 +76,8 @@ const CATS = [
     color: "#38bdf8", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "rMag", "gmag", "zmag", "mag_r"], z: ["zphot", "z_phot", "zph", "photz", "zphotmean"], type: ["Type", "type", "Morph"], id: ["ID", "Seq", "objid"] },
   { key: "gaia", name: "Gaia DR3", note: "Stars: parallax and proper motion", viz: ["I/355/gaiadr3"],
     color: "#e5e7eb", shape: "square", size: 9, maxR: 12, mag: ["Gmag"], id: ["Source", "DR3Name"] },
-  { key: "ps2", name: "Pan-STARRS1 DR2", note: "grizy photometry, north of −30°; also on the VizieR mirrors", viz: ["II/389/ps1_dr2"], decMin: -31,
+  { key: "ps2", name: "Pan-STARRS1 DR2", note: "grizy photometry, north of −30°", viz: ["II/389/ps1_dr2"], decMin: -31,
     color: "#a78bfa", shape: "circle", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID"] },
-  { key: "ps1", name: "Pan-STARRS1 DR1", note: "Older release; only the main CDS server has it", viz: ["II/349/ps1"], cdsOnly: true, decMin: -31,
-    color: "#c4b5fd", shape: "square", size: 6, maxR: 8, mag: ["rmag", "gmag", "imag", "zmag"], id: ["objID", "objName"] },
   { key: "sdss", name: "SDSS DR16", note: "ugriz photometry, spectroscopic redshifts", viz: ["V/154/sdss16"],
     color: "#34d399", shape: "circle", size: 6, maxR: 8, mag: ["rpmag", "rmag", "gpmag"], z: ["zsp", "zph", "z"], type: ["class", "Class", "cl"], id: ["objID", "SDSS16"] },
   { key: "smss", name: "SkyMapper DR4", note: "Southern sky photometry", viz: ["II/379/smssdr4"], skymapper: true, decMax: 16,
@@ -836,7 +834,7 @@ function renderAlerts(all) {
   const dotFields = FIELDS.filter((f) => f.dot && S.on.has(f.key));
   const widest = dotFields.length ? Math.max(...dotFields.map(fieldSize)) : 0;
   if (widest) {
-    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps1", "ps2", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
+    const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps2", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
       && angularDistance(p.ra, p.dec, r.ra, r.dec) * 60 <= widest * 0.71)
       .sort((a, b) => a.info.mag - b.info.mag);
     if (bright.length) {
@@ -1088,7 +1086,7 @@ function readState() {
   const cats = q.get("cat");
   const lsmag = Number(q.get("lsmag"));
   if ([21, 22, 23, 24, 99].includes(lsmag)) S.lsMag = lsmag;
-  if (cats) S.cats = new Set(cats === "none" ? [] : cats.split(",").filter((k) => CATS.some((c) => c.key === k)));
+  if (cats) S.cats = new Set(cats === "none" ? [] : cats.split(",").map((k) => (k === "ps1" ? "ps2" : k)).filter((k) => CATS.some((c) => c.key === k)));  // old links: DR1 → DR2
   S.pa = ((Math.round(Number(q.get("pa")) || 0) % 360) + 360) % 360;
   S.dx = Math.round(Number(q.get("dx")) || 0); S.dy = Math.round(Number(q.get("dy")) || 0);
   if (SURVEY_BY_ID.has(q.get("survey"))) S.survey = q.get("survey");
