@@ -813,12 +813,24 @@ const DOT_PHOT = {
    r − J ≈ 0.57 (AB), without dust in the host. */
 const AFTERGLOW_R_MINUS_J = 0.57;
 
-/* Sky brightness in r with the Moon: a rough brightening that grows with phase and
-   shrinks with distance (about 18.6 mag/arcsec² 60° from a full Moon). */
-function skyBrightness(moonFraction, moonSep, moonUp) {
-  if (!moonUp) return DOT_PHOT.skyDark;
-  const factor = 1 + 9 * moonFraction ** 2 * Math.min(2.5, 60 / Math.max(moonSep || 90, 20));
-  return DOT_PHOT.skyDark - 2.5 * Math.log10(factor);
+/* Sky brightness in r with the Moon, from the Krisciunas & Schaefer (1991, PASP 103, 1033)
+   moonlight model: Moon phase, Moon and target altitudes and their separation give the
+   brightening in V. Scattered moonlight is bluer than the dark sky, so r brightens by about
+   0.65 of the V change (measured night-sky tables give 0.55–0.7 for R).
+   { fraction, sep, moonAlt, targetAlt } in degrees; returns r mag/arcsec². */
+const SKY_MOON = { kV: 0.2, darkV: 21.5, rOverV: 0.65 };
+function skyBrightness({ fraction, sep, moonAlt, targetAlt }) {
+  if (!(moonAlt > 0) || !(fraction > 0)) return DOT_PHOT.skyDark;
+  const { kV, darkV, rOverV } = SKY_MOON;
+  const alpha = Math.acos(Math.min(1, Math.max(-1, 2 * fraction - 1))) / DEG;        // phase angle, 0 = full
+  const moonI = 10 ** (-0.4 * (3.84 + 0.026 * alpha + 4e-9 * alpha ** 4));
+  const rho = Math.max(sep || 90, 1);
+  const scatter = 10 ** 5.36 * (1.06 + Math.cos(rho * DEG) ** 2) + 10 ** (6.15 - rho / 40);
+  const X = (alt) => 1 / Math.sqrt(1 - 0.96 * Math.sin((90 - Math.max(alt, 5)) * DEG) ** 2);
+  const moonB = scatter * moonI * 10 ** (-0.4 * kV * X(moonAlt)) * (1 - 10 ** (-0.4 * kV * X(targetAlt)));  // nanolamberts
+  const darkB = 34.08 * Math.exp(20.7233 - 0.92104 * darkV);
+  const dV = 2.5 * Math.log10((moonB + darkB) / darkB);
+  return DOT_PHOT.skyDark - rOverV * dV;
 }
 
 /* Seconds for a point source of magnitude mag to reach S/N = snr. */
@@ -841,20 +853,32 @@ function fmtExposure(seconds) {
   return `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} h`;
 }
 
-/* What DOT can do with a source of this r magnitude, with the r sky and airmass at that
-   time. TANSPEC is also given in J, with J from the typical afterglow colour. */
-function exposureAdvice(mag, sky, airmass) {
+/* What DOT can do with a source in this r range [bright, faint], with the r sky and airmass
+   at that time. Times are given for both ends. TANSPEC is also given in J, with J from the
+   typical afterglow colour. */
+function exposureAdvice([bright, faint], sky, airmass) {
   const imaging = [["SPIM", "r"], ["ADFOSC", "r"], ["TANSPEC", "r"], ["TANSPEC", "J"]].map(([inst, band]) => {
-    const m = band === "J" ? mag - AFTERGLOW_R_MINUS_J : mag;
+    const mags = [bright, faint].map((m) => (band === "J" ? m - AFTERGLOW_R_MINUS_J : m));
     const opts = { instrument: inst, band, sky: band === "r" ? sky : undefined, airmass };
-    const s5 = exposureSeconds(m, { ...opts, snr: 5 }), s10 = exposureSeconds(m, { ...opts, snr: 10 });
-    const cls = s10 <= 1800 ? "fit" : s5 <= 3600 ? "mosaic" : "large";
-    return { inst, band, mag: m, s5, s10, cls };
+    const s5 = mags.map((m) => exposureSeconds(m, { ...opts, snr: 5 })), s10 = mags.map((m) => exposureSeconds(m, { ...opts, snr: 10 }));
+    // Green when even the faint end is quick, amber when at least the bright end is reachable.
+    const ok = (i) => s10[i] <= 1800 ? "fit" : s5[i] <= 3600 ? "mosaic" : "large";
+    const cls = ok(1) === "fit" ? "fit" : ok(0) !== "large" || ok(1) === "mosaic" ? "mosaic" : "large";
+    return { inst, band, mags, s5, s10, cls };
   });
-  const spec = mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
+  const verdict = (mag) => mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
     : mag <= 21.5 ? { cls: "mosaic", label: "Long exposure", note: "An ADFOSC spectrum needs about 1–2 hours; redshift from strong lines only." }
       : { cls: "large", label: "Too faint", note: "Too faint for a useful ADFOSC spectrum; image it instead." };
+  const vb = verdict(bright), vf = verdict(faint);
+  const spec = vb.label === vf.label ? vb
+    : { cls: "mosaic", label: `${vb.label} at ${bright.toFixed(1)} · ${vf.label.toLowerCase()} at ${faint.toFixed(1)}`, note: vb.note };
   return { imaging, spec };
+}
+
+/* "18 min – 6.3 h" for the bright and faint ends, one value when they round the same. */
+function fmtExposureRange([a, b]) {
+  const fa = fmtExposure(a), fb = fmtExposure(b);
+  return fa === fb ? fa : `${fa} – ${fb}`;
 }
 
 /* Airmass from altitude (Kasten & Young 1989). */

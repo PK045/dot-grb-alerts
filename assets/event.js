@@ -1278,7 +1278,7 @@ function renderLightCurve(main) {
   const tMax = Math.max(...rows.map((p) => p.t), targetT || 0) * 1.6;
   const mags = rows.map((p) => p.mag);
   const range = fit && targetT ? fit.range(targetT) : null;
-  const predicted = range ? range[1] : null;      // the faint end drives the advice
+  const predicted = range ? range[1] : null;
   if (range) mags.push(...range);
   let mTop = Math.floor(Math.min(...mags) - 0.5), mBot = Math.ceil(Math.max(...mags) + 0.5);
   const X = (t) => L + (Math.log10(t) - Math.log10(tMin)) / (Math.log10(tMax) - Math.log10(tMin)) * (W - L - R);
@@ -1336,21 +1336,21 @@ function renderLightCurve(main) {
   }
   const when = new Date(Math.max(next.when.t, Date.now()));
   const alt = altitudeJ2000(main.ra, main.dec, when), airmass = airmassAt(Math.max(alt, minAlt));
-  const moon = moonPosition(when), moonUp = moonAltitude(when) > 0, sep = angularDistance(main.ra, main.dec, moon.ra, moon.dec);
-  const sky = skyBrightness(moonIllumination(when).fraction, sep, moonUp);
-  const adv = exposureAdvice(predicted, sky, airmass);    // planned for the faint end
+  const moon = moonPosition(when), moonAlt = moonAltitude(when), moonUp = moonAlt > 0, sep = angularDistance(main.ra, main.dec, moon.ra, moon.dec);
+  const sky = skyBrightness({ fraction: moonIllumination(when).fraction, sep, moonAlt, targetAlt: alt });
+  const adv = exposureAdvice(range, sky, airmass);
   const fitText = fit.assumed
     ? `one detection, assuming the usual fade F ∝ t<sup>−1</sup>`
     : `fade α = ${fit.alpha.toFixed(2)} fitted to ${fit.n} ${esc(fit.band)} points`;
   advice.innerHTML = `
     <p class="cp-expect"><strong>${fmtMagRange(range)} mag</strong> expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
       <span class="muted">(${fitText}${fit.band !== "r-like" && !RED_BANDS.has(fit.band) ? `; ${esc(fit.band)} treated as r` : ""})</span></p>
-    ${range[1] - range[0] >= 0.05 ? `<p class="muted small-print">The bright end keeps the fitted fade; the faint end assumes it steepened to α = ${STEEP_ALPHA} after the last measurement, as after a jet break. Exposure times below are for the faint end, ${range[1].toFixed(1)} mag.</p>` : ""}
+    ${range[1] - range[0] >= 0.05 ? `<p class="muted small-print">The bright end keeps the fitted fade; the faint end assumes it steepened to α = ${STEEP_ALPHA} after the last measurement, as after a jet break. Exposure times below run from the bright end (${range[0].toFixed(1)} mag) to the faint end (${range[1].toFixed(1)} mag).</p>` : ""}
     ${rows.some((p) => p.early) ? `<p class="muted small-print">Measurements from the first 15 minutes are plotted but left out of the fit (early rise or reverse-shock flash).</p>` : ""}
     ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than the fitted fade allows: the source has faded faster, so expect the faint end or fainter.</p>` : ""}
-    <p class="muted small-print">Sky ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
+    <p class="muted small-print">Sky r ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away, ${moonAlt.toFixed(0)}° up; Krisciunas & Schaefer 1991` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
     <div class="exp-grid">
-      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} · ${x.band} imaging</strong>${x.band === "J" ? `<span class="muted">J ≈ ${x.mag.toFixed(1)} (AB)</span>` : ""}<span>S/N 5 in <b>${fmtExposure(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposure(x.s10)}</b></span></div>`).join("")}
+      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} · ${x.band} imaging</strong>${x.band === "J" ? `<span class="muted">J ≈ ${fmtMagRange(x.mags)} (AB)</span>` : ""}<span>S/N 5 in <b>${fmtExposureRange(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposureRange(x.s10)}</b></span></div>`).join("")}
       <div class="exp ${adv.spec.cls}"><strong>ADFOSC spectrum</strong><span><b>${esc(adv.spec.label)}</b></span><span class="muted">${esc(adv.spec.note)}</span></div>
     </div>
     <p class="muted small-print">Rough estimates from a simple signal-to-noise model with assumed DOT numbers (collecting area, throughput, sky). Use them to choose between "go" and "too faint", not to set exposure times. TANSPEC is scaled to its measured limits (r′ 22.5 and J 20.5 Vega at S/N 10 in 1 h; Sharma et al. 2022). J is r − ${AFTERGLOW_R_MINUS_J.toFixed(1)}, the colour of a typical afterglow (F<sub>ν</sub> ∝ ν<sup>−0.75</sup>) without dust; the J sky is ${DOT_PHOT.bands.J.skyDark} mag/arcsec² (AB).</p>`;
