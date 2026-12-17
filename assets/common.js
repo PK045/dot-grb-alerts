@@ -787,13 +787,23 @@ function fitDecay(photometry) {
    here when better values for DOT are known. */
 const DOT_PHOT = {
   area_m2: 9.5,                 // 3.6 m primary minus the central obstruction
-  throughput: { "4K×4K Imager": 0.25, "ADFOSC": 0.18 },   // atmosphere-free optics × filter × CCD QE, r band
-  photonsAB0: 1.21e10,          // photons s⁻¹ m⁻² for AB = 0 through a ~1400 Å r filter
-  skyDark: 21.0,                // r mag per arcsec², moonless Devasthal sky
   seeing: 1.2,                  // arcsec FWHM; aperture radius = 1 FWHM holds ~70% of the light
-  extinction: 0.12,             // r mag per airmass
-  readNoise: 6, pixel: 0.25,    // e⁻ and arcsec per (binned) pixel
+  skyDark: 21.0,                // r mag per arcsec², moonless Devasthal sky
+  bands: {
+    // photons s⁻¹ m⁻² for AB = 0 through the filter, moonless sky (AB mag/arcsec²), extinction per airmass
+    r: { photonsAB0: 1.21e10, skyDark: 21.0, extinction: 0.12 },   // ~1400 Å r filter
+    J: { photonsAB0: 7.0e9, skyDark: 16.8, extinction: 0.10 },     // ~0.16 µm J; sky ≈ 15.9 Vega, the Moon barely matters
+  },
+  instruments: {
+    // atmosphere-free throughput per band (optics × filter × detector QE), read noise (e⁻), pixel (arcsec)
+    "4K×4K Imager": { r: 0.25, readNoise: 6, pixel: 0.25 },
+    ADFOSC: { r: 0.18, readNoise: 6, pixel: 0.25 },
+    TANSPEC: { r: 0.08, J: 0.20, readNoise: 15, pixel: 0.245 },    // HgCdTe imaging camera: low in r, good in J
+  },
 };
+/* Afterglow colour for J: F_ν ∝ ν^−0.75 between r (0.62 µm) and J (1.25 µm) gives
+   r − J ≈ 0.57 (AB), without dust in the host. */
+const AFTERGLOW_R_MINUS_J = 0.57;
 
 /* Sky brightness in r with the Moon: a rough brightening that grows with phase and
    shrinks with distance (about 18.6 mag/arcsec² 60° from a full Moon). */
@@ -804,13 +814,13 @@ function skyBrightness(moonFraction, moonSep, moonUp) {
 }
 
 /* Seconds for a point source of magnitude mag to reach S/N = snr. */
-function exposureSeconds(mag, { instrument = "4K×4K Imager", snr = 10, sky = DOT_PHOT.skyDark, airmass = 1.2 } = {}) {
-  const P = DOT_PHOT, thr = P.throughput[instrument] || 0.2;
-  const zero = P.photonsAB0 * P.area_m2 * thr;                 // e⁻/s at mag 0
+function exposureSeconds(mag, { instrument = "4K×4K Imager", band = "r", snr = 10, sky, airmass = 1.2 } = {}) {
+  const P = DOT_PHOT, inst = P.instruments[instrument], filt = P.bands[band];
+  const zero = filt.photonsAB0 * P.area_m2 * (inst[band] || 0.2);   // e⁻/s at mag 0
   const aperture = Math.PI * P.seeing ** 2;                     // arcsec²
-  const S = 0.7 * zero * 10 ** (-0.4 * (mag + P.extinction * airmass));
-  const B = zero * aperture * 10 ** (-0.4 * sky);
-  const npix = aperture / P.pixel ** 2, R2 = npix * P.readNoise ** 2;
+  const S = 0.7 * zero * 10 ** (-0.4 * (mag + filt.extinction * airmass));
+  const B = zero * aperture * 10 ** (-0.4 * (sky ?? filt.skyDark));
+  const npix = aperture / inst.pixel ** 2, R2 = npix * inst.readNoise ** 2;
   // snr² (S t + B t + R²) = S² t²  →  quadratic in t
   const a = S * S, b = -(snr * snr) * (S + B), c = -(snr * snr) * R2;
   return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
@@ -823,13 +833,15 @@ function fmtExposure(seconds) {
   return `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} h`;
 }
 
-/* What DOT can do with a source of this r magnitude, with the sky and airmass at that time. */
+/* What DOT can do with a source of this r magnitude, with the r sky and airmass at that
+   time. TANSPEC is also given in J, with J from the typical afterglow colour. */
 function exposureAdvice(mag, sky, airmass) {
-  const imaging = ["4K×4K Imager", "ADFOSC"].map((inst) => {
-    const s5 = exposureSeconds(mag, { instrument: inst, snr: 5, sky, airmass });
-    const s10 = exposureSeconds(mag, { instrument: inst, snr: 10, sky, airmass });
+  const imaging = [["4K×4K Imager", "r"], ["ADFOSC", "r"], ["TANSPEC", "r"], ["TANSPEC", "J"]].map(([inst, band]) => {
+    const m = band === "J" ? mag - AFTERGLOW_R_MINUS_J : mag;
+    const opts = { instrument: inst, band, sky: band === "r" ? sky : undefined, airmass };
+    const s5 = exposureSeconds(m, { ...opts, snr: 5 }), s10 = exposureSeconds(m, { ...opts, snr: 10 });
     const cls = s10 <= 1800 ? "fit" : s5 <= 3600 ? "mosaic" : "large";
-    return { inst, s5, s10, cls };
+    return { inst, band, mag: m, s5, s10, cls };
   });
   const spec = mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
     : mag <= 21.5 ? { cls: "mosaic", label: "Long exposure", note: "An ADFOSC spectrum needs about 1–2 hours; redshift from strong lines only." }

@@ -398,8 +398,8 @@ async function renderAladin() {
     if (seen.has(key)) continue;
     seen.add(key);
     if (entry.radius_arcsec) {
-      const color = isBest(entry) ? colors.best : entry.candidate ? colors.candidate : colors.old;
-      overlay.add(A.circle(entry.ra, entry.dec, entry.radius_arcsec / 3600, { color, lineWidth: isBest(entry) ? 3 : 1.5 }));
+      const color = entry.candidate ? colors.candidate : colors.old;
+      overlay.add(A.circle(entry.ra, entry.dec, entry.radius_arcsec / 3600, { color, lineWidth: 1.5 }));
     } else {
       points.addSources([A.source(entry.ra, entry.dec, { name: entry.instrument })]);
     }
@@ -414,6 +414,16 @@ async function renderAladin() {
       marks.addSources([A.source(c.ra, c.dec, { name: `${COUNTERPART_LABEL[c.kind]} · GCN ${c.circular}` })]);
     }
   }
+  // The position the page uses (counterpart from a Circular, else the best notice position),
+  // drawn last so nothing covers it: its circle, and a marker when the circle is too small to see.
+  const bestOverlay = A.graphicOverlay({ lineWidth: 3 });
+  aladin.addOverlay(bestOverlay);
+  if (best.radius_arcsec) bestOverlay.add(A.circle(best.ra, best.dec, best.radius_arcsec / 3600, { color: colors.best, lineWidth: 3 }));
+  if (!best.radius_arcsec || best.radius_arcsec < 10) {
+    const mark = A.catalog({ name: "Best position", sourceSize: 26, color: colors.best, shape: "plus" });
+    aladin.addCatalog(mark);
+    mark.addSources([A.source(best.ra, best.dec, { name: `Best position · ${best.instrument || ""}` })]);
+  }
   survey.addEventListener("change", () => {
     const current = aladin.getFov()[0];
     try { aladin.setImageSurvey(survey.value); } catch { aladin.setBaseImageLayer(survey.value); }
@@ -426,7 +436,7 @@ async function renderAladin() {
   aladin.addOverlay(sky.fieldOverlay);
   sky.holdFov = (value) => { touched = false; holdFov(value); };
   document.getElementById("aladin-legend").innerHTML =
-    `<span><i style="background:${colors.best}"></i>Best notice position (${esc(fmtRadius((record.best || {}).radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Earlier positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`
+    `<span><i style="background:${colors.best}"></i>Best position (${best.counterpart ? `${esc(COUNTERPART_LABEL[best.counterpart.kind].toLowerCase())}, ` : ""}±${esc(fmtRadius(best.radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Notice positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`
     + (cps.length ? `<span><i style="background:${cpColor}"></i>From Circulars</span>` : "");
   drawField(false);
 }
@@ -1335,8 +1345,8 @@ function renderLightCurve(main) {
     ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than the fitted fade allows: the source has faded faster, so expect the faint end or fainter.</p>` : ""}
     <p class="muted small-print">Sky ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
     <div class="exp-grid">
-      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} imaging</strong><span>S/N 5 in <b>${fmtExposure(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposure(x.s10)}</b></span></div>`).join("")}
+      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} · ${x.band} imaging</strong>${x.band === "J" ? `<span class="muted">J ≈ ${x.mag.toFixed(1)} (AB)</span>` : ""}<span>S/N 5 in <b>${fmtExposure(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposure(x.s10)}</b></span></div>`).join("")}
       <div class="exp ${adv.spec.cls}"><strong>ADFOSC spectrum</strong><span><b>${esc(adv.spec.label)}</b></span><span class="muted">${esc(adv.spec.note)}</span></div>
     </div>
-    <p class="muted small-print">Rough estimates from a simple signal-to-noise model with assumed DOT numbers (collecting area, throughput, sky). Use them to choose between "go" and "too faint", not to set exposure times.</p>`;
+    <p class="muted small-print">Rough estimates from a simple signal-to-noise model with assumed DOT numbers (collecting area, throughput, sky). Use them to choose between "go" and "too faint", not to set exposure times. J is r − ${AFTERGLOW_R_MINUS_J.toFixed(1)}, the colour of a typical afterglow (F<sub>ν</sub> ∝ ν<sup>−0.75</sup>) without dust; the J sky is ${DOT_PHOT.bands.J.skyDark} mag/arcsec² (AB).</p>`;
 }
