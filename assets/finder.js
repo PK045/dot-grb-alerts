@@ -8,10 +8,10 @@
 // Square fields, side in arcmin.
 const FIELDS = [
   { key: "dfot", name: "DFOT 2K×2K Imager", short: "DFOT", tel: "1.3 m DFOT", size: 18, color: "#fb923c", dark: "#c2410c", on: true },
-  { key: "adfosc", name: "ADFOSC imaging", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", on: true, dot: "ADFOSC" },
-  { key: "imager", name: "4K×4K Imager", short: "Imager", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", on: true, dot: "4K×4K Imager" },
-  { key: "tircam2", name: "TIRCAM2", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", on: true, dot: "TIRCAM2" },
-  { key: "tanspec", name: "TANSPEC imaging", short: "TANSPEC", tel: "3.6 m DOT", size: 1.0, color: "#c084fc", dark: "#7e22ce", on: true, dot: "TANSPEC" },
+  { key: "adfosc", name: "ADFOSC imaging (4K×4K CCD)", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", on: true, dot: "ADFOSC" },
+  { key: "imager", name: "SPIM (4K×4K side-port imager)", short: "SPIM", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", on: true, dot: "SPIM" },
+  { key: "tircam2", name: "TIRCAM2 (512×512 NIR imager)", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", on: true, dot: "TIRCAM2" },
+  { key: "tanspec", name: "TANSPEC imaging (1′ optical–NIR camera)", short: "TANSPEC", tel: "3.6 m DOT", size: 1.0, color: "#c084fc", dark: "#7e22ce", on: true, dot: "TANSPEC" },
 ];
 const LIGHT = { error: "#93c5fd", old: "#94a3b8", cp: "#ff6fae", target: "#ffffff", halo: "rgba(0,0,0,.65)", label: "#ffffff" };
 const DARK = { error: "#1d4ed8", old: "#64748b", cp: "#be185d", target: "#111111", halo: "rgba(255,255,255,.85)", label: "#111111" };

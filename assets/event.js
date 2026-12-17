@@ -17,7 +17,7 @@ function readViewParams() {
   view.t = /^\d{2}:?\d{2}$/.test(p.get("t") || "") ? p.get("t").replace(":", "") : "";
   view.tab = ["context", "images"].includes(p.get("view")) ? p.get("view") : "";
   view.zoom = ["region", "wide", "all"].includes(p.get("zoom")) ? p.get("zoom") : "";
-  view.inst = p.has("inst") ? p.get("inst") : null;
+  view.inst = p.has("inst") ? p.get("inst").replace(/^4K×4K Imager$/, "SPIM") : null;   // old links
   view.pa = Number(p.get("pa")) || 0;
   view.mosaic = p.has("mosaic") ? p.get("mosaic") === "1" : null;
 }
@@ -115,8 +115,8 @@ function renderTriage() {
     : "Position without a quoted error radius";
   document.getElementById("triage").innerHTML = DOT_INSTRUMENTS.map((inst) => {
     const t = triageInstrument(inst, best.radius_arcsec);
-    return `<div class="triage-item ${t.cls}"><div class="row1"><strong>${esc(inst.name)}</strong><span class="verdict">${esc(t.label)}</span></div>
-      <div class="row2"><span class="mono">${fmtArcmin(inst.fov)}</span> · ${esc(inst.use)}</div><div class="row3">${esc(t.note)}</div></div>`;
+    return `<div class="triage-item ${t.cls}"><div class="row1"><strong title="${esc(inst.detail)}">${esc(inst.name)}</strong><span class="verdict">${esc(t.label)}</span></div>
+      <div class="row2"><span class="mono">${fmtArcmin(inst.fov)}</span> · ${esc(inst.use)}</div><div class="row2 detail">${esc(inst.detail)}</div><div class="row3">${esc(t.note)}</div></div>`;
   }).join("");
 }
 
@@ -460,7 +460,7 @@ function selectedField() {
 /* Fill the controls from the link or the triage, and return the field to draw first. */
 function setupFovControls() {
   const select = document.getElementById("fov-inst");
-  select.insertAdjacentHTML("beforeend", DOT_INSTRUMENTS.map((i) => `<option>${esc(i.name)}</option>`).join(""));
+  select.insertAdjacentHTML("beforeend", DOT_INSTRUMENTS.map((i) => `<option value="${esc(i.name)}">${esc(i.label)}</option>`).join(""));
   const best = bestPosition(), pick = bestImagingVerdict(best.radius_arcsec);
   const suggested = pick && (pick.t.cls === "fit" || pick.t.cls === "mosaic") ? pick.inst.name : "";
   select.value = view.inst !== null && (view.inst === "" || DOT_INSTRUMENTS.some((i) => i.name === view.inst)) ? view.inst : suggested;

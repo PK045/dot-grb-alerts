@@ -568,10 +568,14 @@ async function copyText(text, button) {
 /* ---------------- DOT instruments ---------------- */
 // Fields of view as used by the DOT Transient Monitor (github.com/Yashandyash30/dot-transient-monitor).
 const DOT_INSTRUMENTS = [
-  { name: "4K×4K Imager", fov: 6.5, use: "Optical imaging" },
-  { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy" },
-  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR imaging (r′ i′ Y J H Ks) and spectroscopy", spec: true },
-  { name: "TIRCAM2", fov: 1.44, use: "NIR imaging" },
+  { name: "SPIM", fov: 6.5, use: "Optical imaging", label: "SPIM (4K×4K side-port imager)",
+    detail: "Side-Port Imager · 4K×4K CCD · 0.35–1 µm · Bessel UBVRI and SDSS ugriz" },
+  { name: "ADFOSC", fov: 13.6, use: "Optical imaging and spectroscopy", label: "ADFOSC (4K×4K imager and spectrograph)",
+    detail: "Faint Object Spectrograph and Camera · 4K×4K CCD · imaging and low-resolution spectra" },
+  { name: "TANSPEC", fov: 1.0, use: "Optical–NIR imaging (r′ i′ Y J H Ks) and spectroscopy", spec: true, label: "TANSPEC (0.55–2.5 µm spectrograph, 1′ imager)",
+    detail: "TIFR-ARIES Near Infrared Spectrometer · 0.55–2.5 µm spectra · 1′ imaging camera" },
+  { name: "TIRCAM2", fov: 1.44, use: "NIR imaging", label: "TIRCAM2 (512×512 NIR imager)",
+    detail: "TIFR-ARIES Near Infrared Imaging Camera-II · 512×512 InSb · 1–3.6 µm" },
 ];
 
 function fmtArcmin(value) { return value >= 120 ? `${(value / 60).toFixed(1)}°` : `${value < 20 ? value.toFixed(1) : value.toFixed(0)}′`; }
@@ -796,7 +800,7 @@ const DOT_PHOT = {
   },
   instruments: {
     // atmosphere-free throughput per band (optics × filter × detector QE), read noise (e⁻), pixel (arcsec)
-    "4K×4K Imager": { r: 0.25, readNoise: 6, pixel: 0.25 },
+    SPIM: { r: 0.25, readNoise: 6, pixel: 0.2 },                    // 0.1″ pixels, binned 2×2
     ADFOSC: { r: 0.18, readNoise: 6, pixel: 0.25 },
     TANSPEC: { r: 0.08, J: 0.20, readNoise: 15, pixel: 0.245 },    // HgCdTe imaging camera: low in r, good in J
   },
@@ -814,7 +818,7 @@ function skyBrightness(moonFraction, moonSep, moonUp) {
 }
 
 /* Seconds for a point source of magnitude mag to reach S/N = snr. */
-function exposureSeconds(mag, { instrument = "4K×4K Imager", band = "r", snr = 10, sky, airmass = 1.2 } = {}) {
+function exposureSeconds(mag, { instrument = "SPIM", band = "r", snr = 10, sky, airmass = 1.2 } = {}) {
   const P = DOT_PHOT, inst = P.instruments[instrument], filt = P.bands[band];
   const zero = filt.photonsAB0 * P.area_m2 * (inst[band] || 0.2);   // e⁻/s at mag 0
   const aperture = Math.PI * P.seeing ** 2;                     // arcsec²
@@ -836,7 +840,7 @@ function fmtExposure(seconds) {
 /* What DOT can do with a source of this r magnitude, with the r sky and airmass at that
    time. TANSPEC is also given in J, with J from the typical afterglow colour. */
 function exposureAdvice(mag, sky, airmass) {
-  const imaging = [["4K×4K Imager", "r"], ["ADFOSC", "r"], ["TANSPEC", "r"], ["TANSPEC", "J"]].map(([inst, band]) => {
+  const imaging = [["SPIM", "r"], ["ADFOSC", "r"], ["TANSPEC", "r"], ["TANSPEC", "J"]].map(([inst, band]) => {
     const m = band === "J" ? mag - AFTERGLOW_R_MINUS_J : mag;
     const opts = { instrument: inst, band, sky: band === "r" ? sky : undefined, airmass };
     const s5 = exposureSeconds(m, { ...opts, snr: 5 }), s10 = exposureSeconds(m, { ...opts, snr: 10 });

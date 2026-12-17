@@ -503,6 +503,7 @@ table.events tbody tr:last-child td { border-bottom: 0; }
 .triage-item .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .triage-item .verdict { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .triage-item .row2 { color: var(--ink-2); font-size: 12.5px; margin-top: 3px; }
+.triage-item .row2.detail { color: var(--muted); font-size: 12px; margin-top: 1px; }
 .triage-item .row3 { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.4; }
 .triage-item.fit { border-left-color: var(--green); } .triage-item.fit .verdict { background: var(--green-bg); color: var(--green); }
 .triage-item.mosaic { border-left-color: var(--amber); } .triage-item.mosaic .verdict { background: var(--amber-bg); color: var(--amber); }

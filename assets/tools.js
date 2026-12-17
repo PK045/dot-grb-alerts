@@ -29,7 +29,7 @@ function setupFindingChart() {
   card.hidden = false;
   FC.inst = (best.radius_arcsec || 0) <= 5 ? DOT_INSTRUMENTS[0] : DOT_INSTRUMENTS.find((i) => i.fov * 60 >= 2 * (best.radius_arcsec || 0)) || DOT_INSTRUMENTS[1];
   const seg = document.getElementById("fc-inst");
-  seg.innerHTML = DOT_INSTRUMENTS.map((inst, i) => `<button type="button" data-i="${i}" aria-pressed="${inst === FC.inst}">${esc(inst.name.replace("4K×4K ", ""))}</button>`).join("");
+  seg.innerHTML = DOT_INSTRUMENTS.map((inst, i) => `<button type="button" data-i="${i}" aria-pressed="${inst === FC.inst}">${esc(inst.name)}</button>`).join("");
   seg.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -167,8 +167,8 @@ async function drawFindingChart() {
 
 /* ---------------- GCN Circular draft ---------------- */
 const DRAFT_INST = {
-  imager: { label: "4K×4K Imager", long: "4K×4K CCD Imager", band: "optical", filter: "r" },
-  adfosc: { label: "ADFOSC", long: "ARIES Devasthal Faint Object Spectrograph and Camera (ADFOSC) in imaging mode", band: "optical", filter: "r" },
+  imager: { label: "SPIM", long: "4K×4K Side-Port Imager (SPIM)", band: "optical", filter: "r" },
+  adfosc: { label: "ADFOSC", long: "ARIES Devasthal Faint Object Spectrograph and Camera (ADFOSC, 4K×4K CCD) in imaging mode", band: "optical", filter: "r" },
   tirc: { label: "TIRCAM2", long: "TIFR-ARIES Near Infrared Imaging Camera-II (TIRCAM2)", band: "near-infrared", filter: "J" },
   tanspec: { label: "TANSPEC", long: "TIFR-ARIES Near Infrared Spectrometer (TANSPEC) in imaging mode", band: "near-infrared", filter: "J" },
 };
