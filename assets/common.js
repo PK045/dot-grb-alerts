@@ -802,7 +802,11 @@ const DOT_PHOT = {
     // atmosphere-free throughput per band (optics × filter × detector QE), read noise (e⁻), pixel (arcsec)
     SPIM: { r: 0.25, readNoise: 6, pixel: 0.2 },                    // 0.1″ pixels, binned 2×2
     ADFOSC: { r: 0.18, readNoise: 6, pixel: 0.25 },
-    TANSPEC: { r: 0.08, J: 0.20, readNoise: 15, pixel: 0.245 },    // HgCdTe imaging camera: low in r, good in J
+    // TANSPEC imaging camera (H1RG): effective values fitted to the measured limits in
+    // Sharma et al. 2022 (PASP 134, 085002), Table 6 and §8.2.3: S/N 10 at r′ 22.5 in 1 h and
+    // 20.5 in 10 min, S/N 3 at r′ 23.7 in 2 h; S/N 10 at J 20.5 (Vega, 21.4 AB) in 1 h and
+    // 19.7 in 10 min; 1″ seeing, elevation ~50°. The fit lands within ~0.4 mag of each.
+    TANSPEC: { r: 0.006, J: 0.10, readNoise: 15, pixel: 0.245 },
   },
 };
 /* Afterglow colour for J: F_ν ∝ ν^−0.75 between r (0.62 µm) and J (1.25 µm) gives
