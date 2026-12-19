@@ -742,7 +742,24 @@ table.events tbody tr:hover { background: var(--inner); }
 .tag.kind-optical { background: rgba(255, 111, 174, .14); color: #ff6fae; }
 .tag.kind-xray { background: var(--blue-bg); color: var(--blue); }
 .tag.kind-radio { background: var(--amber-bg); color: var(--amber); }
-.lc-wrap { border-radius: 12px; background: var(--inner); border: 1px solid var(--inner-edge); padding: 4px; }
+.lc-wrap { border-radius: 12px; background: var(--inner); border: 1px solid var(--inner-edge); padding: 4px; position: relative; }
+/* Fade plot hover: the point under the pointer is ringed and enlarged, the rest dim, and a card
+   with its values and Circular links stays open while the pointer is on it. */
+.lightcurve .lc-pt { transform-box: fill-box; transform-origin: center; transition: opacity .12s, transform .12s; }
+.lightcurve.hovering .lc-pt:not(.hot) { opacity: .3; }
+.lightcurve .lc-pt.hot { transform: scale(1.4); }
+.lightcurve circle.lc-ring { fill: none; stroke-width: 2; pointer-events: none; }
+.lightcurve .lc-hit { fill: transparent; stroke: none; cursor: pointer; outline: none; }
+.lightcurve .lc-hit:focus-visible { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.tooltip.lc-tip { pointer-events: auto; white-space: normal; width: max-content; max-width: min(300px, 86%); transform: translate(-50%, -100%); line-height: 1.45; }
+.tooltip.lc-tip.below { transform: translate(-50%, 0); }
+.lc-tip .lc-tip-band { font-weight: 600; font-size: 12px; color: var(--muted); margin-left: 4px; }
+.lc-tip .lc-tip-row { display: block; color: var(--ink-2); }
+.lc-tip .lc-tip-src { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.lc-tip .lc-tip-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+.lc-tip .lc-tip-links a { font-weight: 700; color: var(--accent); text-decoration: none; }
+.lc-tip .lc-tip-links a:hover, .lc-tip .lc-tip-links a:focus-visible { text-decoration: underline; }
+.lc-tip .lc-tip-links a + a { color: var(--ink-2); font-weight: 600; }
 .lightcurve { width: 100%; height: auto; display: block; }
 .lightcurve .grid { stroke: var(--line-soft); stroke-width: 1; }
 .lightcurve .axis { fill: var(--muted); font-size: 11px; }

@@ -1263,6 +1263,101 @@ function renderCounterpart() {
   renderLightCurve(main);
 }
 
+const fmtLcTime = (sec) => sec < 600 ? `${Math.round(sec)} s` : fmtDuration(sec * 1000);
+const lcPointLabel = (p) => `${p.band === "?" ? "Unknown band" : p.band} ${p.upper ? "fainter than" : ""} ${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} at T+${fmtLcTime(p.t)}, GCN ${p.circular}`.replace(/\s+/g, " ");
+
+/* Hovering a measurement rings it, dims the rest and shows its values with links to the Circular.
+   The card stays while the pointer moves onto it, so the links can be clicked; a tap or Enter pins it. */
+function setupLightCurveHover(rows, t0, W, H) {
+  const svg = document.getElementById("cp-svg");
+  const wrap = svg.closest(".lc-wrap");
+  let tip = wrap.querySelector(".lc-tip");
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.className = "tooltip lc-tip";
+    tip.setAttribute("role", "tooltip");
+    wrap.appendChild(tip);
+  }
+  tip.hidden = true;
+  const ring = svg.querySelector(".lc-ring");
+  const subjects = new Map((record.circulars || []).map((c) => [String(c.id), c.subject]));
+  let current = null, hideTimer = null;
+
+  const hide = () => {
+    clearTimeout(hideTimer);
+    tip.hidden = true;
+    ring.setAttribute("visibility", "hidden");
+    svg.classList.remove("hovering");
+    for (const el of svg.querySelectorAll(".lc-pt.hot")) el.classList.remove("hot");
+    current = null;
+  };
+  const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 350); };
+
+  const show = (i) => {
+    clearTimeout(hideTimer);
+    if (current === i && !tip.hidden) return;
+    hide();
+    current = i;
+    const p = rows[i];
+    const mark = svg.querySelector(`.lc-pt[data-i="${i}"]`);
+    const hit = svg.querySelector(`.lc-hit[data-i="${i}"]`);
+    const cx = Number(hit.getAttribute("cx")), cy = Number(hit.getAttribute("cy"));
+    mark?.classList.add("hot");
+    svg.classList.add("hovering");
+    ring.setAttribute("cx", cx); ring.setAttribute("cy", cy);
+    ring.setAttribute("class", `lc-ring ${BAND_CLASS(p.band)}`);
+    ring.setAttribute("visibility", "visible");
+
+    const id = String(p.circular);
+    const subject = subjects.get(id) || "";
+    const when = new Date(t0 + p.t * 1000);
+    const band = p.band === "?" ? "band not given" : p.band;
+    tip.innerHTML = `
+      <b>${p.upper ? "&gt; " : ""}${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} <span class="lc-tip-band">${esc(band)}${p.upper ? " · upper limit" : ""}</span></b>
+      <span class="lc-tip-row">T+${esc(fmtLcTime(p.t))} · ${esc(fmtIST(when, "date"))} ${esc(fmtIST(when, "time"))} IST</span>
+      ${p.early ? `<span class="lc-tip-row muted">First 15 min, not used in the fit</span>` : ""}
+      <span class="lc-tip-row lc-tip-src">GCN ${esc(id)}${subject ? ` · ${esc(subject.replace(/^[^:]{0,40}:\s*/, ""))}` : ""}</span>
+      <span class="lc-tip-links"><a href="https://gcn.nasa.gov/circulars/${esc(id)}" target="_blank" rel="noopener">Open GCN ${esc(id)} ↗</a>${subjects.has(id) ? `<a href="#circ-${esc(id)}" data-circ="${esc(id)}">Read on this page</a>` : ""}</span>`;
+    tip.hidden = false;
+    // Place above the point, or below it near the top edge; keep it inside the plot box.
+    const box = svg.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
+    const px = box.left - outer.left + (cx / W) * box.width, py = box.top - outer.top + (cy / H) * box.height;
+    const below = cy < H * 0.42;
+    tip.classList.toggle("below", below);
+    const half = tip.offsetWidth / 2, pad = 6;
+    tip.style.left = `${Math.min(Math.max(px, half + pad), outer.width - half - pad)}px`;
+    tip.style.top = `${below ? py + 14 : py - 14}px`;
+  };
+
+  svg.onpointerover = (ev) => { const i = ev.target.dataset?.i; if (ev.target.classList.contains("lc-hit") && i != null) show(Number(i)); };
+  svg.onpointerout = (ev) => { if (ev.target.classList.contains("lc-hit")) hideSoon(); };
+  // On a touch screen pointer-out follows the tap at once; the click after it keeps the card open.
+  svg.onclick = (ev) => { const i = ev.target.dataset?.i; if (ev.target.classList.contains("lc-hit") && i != null) show(Number(i)); };
+  svg.onkeydown = (ev) => {
+    if (ev.key === "Escape") hide();
+    if (ev.key === "Enter" && current != null) tip.querySelector("a")?.focus();
+  };
+  tip.onpointerenter = () => clearTimeout(hideTimer);
+  tip.onpointerleave = hideSoon;
+  tip.onkeydown = (ev) => { if (ev.key === "Escape") { const i = current; hide(); svg.querySelector(`.lc-hit[data-i="${i}"]`)?.focus(); } };
+  tip.onclick = (ev) => {
+    const link = ev.target.closest("[data-circ]");
+    if (!link) return;
+    const node = document.getElementById(`circ-${link.dataset.circ}`);
+    if (node) { ev.preventDefault(); node.open = true; node.scrollIntoView({ behavior: "smooth", block: "center" }); hide(); }
+  };
+  // Focus has no on-property, so these listeners are added once and call the latest render's
+  // functions; a tap elsewhere closes the card (touch screens have no pointer-out).
+  wrap.lc = { show, hide, hideSoon, tip, svg };
+  if (!wrap.dataset.lcHover) {
+    wrap.dataset.lcHover = "1";
+    svg.addEventListener("focusin", (ev) => { const i = ev.target.dataset?.i; if (i != null) wrap.lc.show(Number(i)); });
+    svg.addEventListener("focusout", (ev) => { if (!wrap.lc.tip.contains(ev.relatedTarget)) wrap.lc.hideSoon(); });
+    tip.addEventListener("focusout", (ev) => { if (!wrap.contains(ev.relatedTarget)) wrap.lc.hideSoon(); });
+    document.addEventListener("pointerdown", (ev) => { if (!wrap.contains(ev.target)) wrap.lc.hide(); });
+  }
+}
+
 function renderLightCurve(main) {
   const box = document.getElementById("cp-lc");
   const rows = (record.photometry || []);
@@ -1314,12 +1409,12 @@ function renderLightCurve(main) {
       parts.push(`<polyline class="lc-fit steep" points="${faintPts.join(" ")}"/>`);
     }
   }
-  for (const p of rows) {
-    const x = X(p.t), y = Y(p.mag), tip = `${p.band} ${p.upper ? ">" : "="} ${p.mag.toFixed(2)}${p.err ? ` ± ${p.err}` : ""} at T+${fmtDuration(p.t * 1000)} · GCN ${p.circular}${p.early ? " · first 15 min, not used in the fit" : ""}`;
+  rows.forEach((p, i) => {
+    const x = X(p.t), y = Y(p.mag);
     parts.push(p.upper
-      ? `<path class="lc-pt ul ${BAND_CLASS(p.band)}" d="M${x - 5},${y - 4} L${x + 5},${y - 4} L${x},${y + 5} Z"><title>${esc(tip)}</title></path>`
-      : `<circle class="lc-pt ${BAND_CLASS(p.band)}${p.early ? " early" : ""}" cx="${x}" cy="${y}" r="4.5"><title>${esc(tip)}</title></circle>`);
-  }
+      ? `<path class="lc-pt ul ${BAND_CLASS(p.band)}" data-i="${i}" d="M${x - 5},${y - 4} L${x + 5},${y - 4} L${x},${y + 5} Z"/>`
+      : `<circle class="lc-pt ${BAND_CLASS(p.band)}${p.early ? " early" : ""}" data-i="${i}" cx="${x}" cy="${y}" r="4.5"/>`);
+  });
   if (range) {
     const x = X(targetT), yb = Y(range[0]), yf = Y(range[1]);
     parts.push(`<line class="lc-pred-bar" x1="${x}" x2="${x}" y1="${yb}" y2="${yf}"/>`
@@ -1328,7 +1423,11 @@ function renderLightCurve(main) {
       + `<text class="lc-pred-label" x="${x - 10}" y="${(yb + yf) / 2 + 4}" text-anchor="end">${fmtMagRange(range)}</text>`);
   }
   parts.push(`<text class="axis" x="12" y="${T + (H - T - B) / 2}" transform="rotate(-90 12 ${T + (H - T - B) / 2})" text-anchor="middle">mag</text>`);
+  // Hover layer: a ring for the point under the pointer, then hit areas larger than the marks.
+  parts.push(`<circle class="lc-ring" r="9" visibility="hidden"/>`);
+  rows.forEach((p, i) => parts.push(`<circle class="lc-hit" data-i="${i}" cx="${X(p.t)}" cy="${Y(p.mag)}" r="11" tabindex="0" role="button" aria-label="${esc(lcPointLabel(p))}"/>`));
   document.getElementById("cp-svg").innerHTML = parts.join("");
+  setupLightCurveHover(rows, t0, W, H);
   const bands = [...new Set(rows.map((p) => p.band))];
   document.getElementById("cp-lc-legend").innerHTML = bands.map((b) => `<span class="${BAND_CLASS(b)}"><i></i>${esc(b)}</span>`).join("")
     + `<span class="ul-key">▼ upper limit</span>${fit ? `<span class="fit-key${fit.assumed ? " assumed" : ""}">${fit.assumed ? "assumed fade" : "fitted fade"}</span><span class="range-key">range to a jet-break fade (α = ${STEEP_ALPHA})</span>` : ""}`

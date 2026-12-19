@@ -231,7 +231,8 @@
             <label class="field">Follow-up <select id="too-type"><option value="photometric">Photometric</option><option value="spectroscopic">Spectroscopic</option></select></label>
             <label class="field">Instrument and filters <input id="too-inst" type="text" autocomplete="off" placeholder="optional, e.g. TANSPEC, r′"></label>
             <label class="field">Your name <input id="too-name" type="text" autocomplete="off" placeholder="Name"></label>
-            <label class="mini check"><input type="checkbox" id="too-present" checked> I will be at Devasthal</label>
+            <label class="field">At Devasthal <select id="too-present"><option value="me">I will be there</option><option value="copi">Co-PI will be there</option><option value="both">I and Co-PI</option><option value="none">Don't mention</option></select></label>
+            <label class="field" id="too-copi-field" hidden>Co-PI name <input id="too-copi" type="text" autocomplete="off" placeholder="e.g. Dr. A. Kumar"></label>
           </div>
           <p class="too-window" id="too-window"></p>
           <label class="field wide">Subject <input id="too-subject" type="text"></label>
@@ -242,7 +243,7 @@
             <button class="btn small" id="too-rebuild" type="button" hidden>Rebuild text from the form</button>
             <a class="btn small" id="too-mail" href="#">Open in your email app ↗</a>
           </div>
-          <p class="muted small-print">The window is when the source is at least the DOT altitude limit above the horizon in astronomical darkness; the preferred slot is the requested time around its highest point. Read and check it before sending. Your name and proposal ID are kept in this browser only.</p>
+          <p class="muted small-print">The window is when the source is at least the DOT altitude limit above the horizon in astronomical darkness; the preferred slot is the requested time around its highest point. Read and check it before sending. Names and proposal ID are kept in this browser only.</p>
         </div>
       </section>
 

@@ -12,7 +12,7 @@ function setupEventTools() {
 
 /* ---------------- ToO request draft ---------------- */
 const too = { dirty: false };
-const TOO_SAVED = ["pid", "hours", "type", "inst", "name"];
+const TOO_SAVED = ["pid", "hours", "type", "inst", "name", "copi"];
 
 function fmt12(ms) {   // "6:40 p.m." in IST, as in a ToO request
   const d = new Date(ms + IST_SHIFT);
@@ -34,15 +34,22 @@ function setupToo() {
   for (const key of TOO_SAVED) {
     try { const v = localStorage.getItem(`dot-too-${key}`); if (v !== null) $(`too-${key}`).value = v; } catch { /* none */ }
   }
-  try { const v = localStorage.getItem("dot-too-present"); if (v !== null) $("too-present").checked = v === "1"; } catch { /* none */ }
+  try {
+    const v = localStorage.getItem("dot-too-present");   // was a checkbox: "1" / "0"
+    if (v !== null) $("too-present").value = v === "1" ? "me" : v === "0" ? "none" : v;
+    if (!$("too-present").value) $("too-present").value = "me";
+  } catch { /* none */ }
+  const showCopi = () => { $("too-copi-field").hidden = !["copi", "both"].includes($("too-present").value); };
+  showCopi();
   const changed = () => {
+    showCopi();
     try {
       for (const key of TOO_SAVED) localStorage.setItem(`dot-too-${key}`, $(`too-${key}`).value);
-      localStorage.setItem("dot-too-present", $("too-present").checked ? "1" : "0");
+      localStorage.setItem("dot-too-present", $("too-present").value);
     } catch { /* private mode */ }
     if (!too.dirty) buildToo(); else updateTooMail();
   };
-  for (const id of ["too-night", "too-pid", "too-hours", "too-type", "too-inst", "too-name", "too-present"]) {
+  for (const id of ["too-night", "too-pid", "too-hours", "too-type", "too-inst", "too-name", "too-present", "too-copi"]) {
     $(id).addEventListener(id === "too-night" || id === "too-type" || id === "too-present" ? "change" : "input", changed);
   }
   for (const id of ["too-text", "too-subject"]) {
@@ -52,6 +59,17 @@ function setupToo() {
   $("too-copy-subject").addEventListener("click", (e) => copyText($("too-subject").value, e.currentTarget));
   $("too-copy-text").addEventListener("click", (e) => copyText($("too-text").value, e.currentTarget));
   buildToo();
+}
+
+/* Who will be at Devasthal for the observation: "Our Co-PI, Dr. X, will be present ..." */
+function presenceLine(who, copi) {
+  const names = copi.split(/\s*(?:,|;|\band\b|&)\s*/).map((n) => n.trim()).filter(Boolean);
+  const joined = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "[Co-PI name]";
+  const coPI = `our Co-PI${names.length > 1 ? "s" : ""}, ${joined},`;
+  if (who === "me") return ["I will be present at the Devasthal site to carry out the observations."];
+  if (who === "copi") return [`${coPI[0].toUpperCase()}${coPI.slice(1)} will be present at the Devasthal site to carry out the observations.`];
+  if (who === "both") return [`I will be present at the Devasthal site, along with ${coPI.slice(0, -1)}, to carry out the observations.`];
+  return [];
 }
 
 function updateTooMail() {
@@ -147,7 +165,7 @@ function buildToo() {
     `Dec. (J2000): ${fmtDec(best.dec)}`,
     ...(where ? ["", `(${where})`] : []), "",
     "Furthermore, we kindly request you to share the data soon after the observations so that we can plan further follow-up observations depending on the source brightness.",
-    ...($("too-present").checked ? ["I will be present at the Devasthal site to carry out the observations."] : []), "",
+    ...presenceLine($("too-present").value, $("too-copi").value), "",
     "Thanks and regards,",
     $("too-name").value.trim() || "[Your name]",
   ];
