@@ -221,6 +221,31 @@
         </section>
       </div>
 
+      <section class="card draft-card" id="too-card" style="margin-top:18px">
+        <header><h2>Draft a ToO request</h2><span class="hint">Email asking for DOT time · built in your browser, nothing is sent</span></header>
+        <div class="body">
+          <div class="draft-form">
+            <label class="field">Night of (IST) <input id="too-night" type="date"></label>
+            <label class="field">Proposal ID <input id="too-pid" type="text" autocomplete="off" placeholder="e.g. P40" size="8"></label>
+            <label class="field">Time (hours) <input id="too-hours" type="number" min="0.25" max="10" step="0.25" value="1"></label>
+            <label class="field">Follow-up <select id="too-type"><option value="photometric">Photometric</option><option value="spectroscopic">Spectroscopic</option></select></label>
+            <label class="field">Instrument and filters <input id="too-inst" type="text" autocomplete="off" placeholder="optional, e.g. TANSPEC, r′"></label>
+            <label class="field">Your name <input id="too-name" type="text" autocomplete="off" placeholder="Name"></label>
+            <label class="mini check"><input type="checkbox" id="too-present" checked> I will be at Devasthal</label>
+          </div>
+          <p class="too-window" id="too-window"></p>
+          <label class="field wide">Subject <input id="too-subject" type="text"></label>
+          <label class="field wide">Text <textarea id="too-text" rows="20" spellcheck="false"></textarea></label>
+          <div class="draft-actions">
+            <button class="btn small" id="too-copy-subject" type="button">Copy subject</button>
+            <button class="btn small" id="too-copy-text" type="button">Copy text</button>
+            <button class="btn small" id="too-rebuild" type="button" hidden>Rebuild text from the form</button>
+            <a class="btn small" id="too-mail" href="#">Open in your email app ↗</a>
+          </div>
+          <p class="muted small-print">The window is when the source is at least the DOT altitude limit above the horizon in astronomical darkness; the preferred slot is the requested time around its highest point. Read and check it before sending. Your name and proposal ID are kept in this browser only.</p>
+        </div>
+      </section>
+
       <section class="card draft-card" id="draft-card" style="margin-top:18px">
         <header><h2>Draft a GCN Circular</h2><span class="hint">For your DOT observation · built in your browser, nothing is sent</span></header>
         <div class="body">

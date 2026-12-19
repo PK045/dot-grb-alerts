@@ -3,6 +3,7 @@
 
 const state = { events: [], aliasesById: {}, minAlt: 20, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
 const OBSERVABLE = new Set(["now", "later", "upcoming", "next"]);
+const isObservable = (e) => OBSERVABLE.has(e.status) && !e.nature;   // not a trigger the Circulars call no GRB
 const STATUS_ORDER = { now: 0, later: 1, upcoming: 2, next: 3, none: 4, below: 5, pending: 6 };
 
 /* ---------------- live sky panel ---------------- */
@@ -172,7 +173,7 @@ function renderTonight() {
 /* ---------------- stats + upcoming ---------------- */
 function renderStats(events) {
   document.getElementById("stat-total").textContent = events.length;
-  document.getElementById("stat-obs").textContent = events.filter((e) => OBSERVABLE.has(e.status)).length;
+  document.getElementById("stat-obs").textContent = events.filter(isObservable).length;
   document.getElementById("stat-circ").textContent = events.reduce((sum, e) => sum + (e.circulars || 0), 0);
   const latest = events.map((e) => e.trigger_time).filter(Boolean).sort().pop();
   document.getElementById("stat-last").textContent = latest ? fmtDuration(Date.now() - Date.parse(latest)) : "—";
@@ -389,8 +390,8 @@ function drawMapAt(date) {
 
 /* ---------------- table ---------------- */
 function matches(event) {
-  if (state.status === "observable" && !OBSERVABLE.has(event.status)) return false;
-  if (state.status === "not" && OBSERVABLE.has(event.status)) return false;
+  if (state.status === "observable" && !isObservable(event)) return false;
+  if (state.status === "not" && isObservable(event)) return false;
   if (state.status === "circ" && !event.circulars) return false;
   if (state.mission && mission(event.instrument) !== state.mission) return false;
   if (state.query) {
@@ -427,7 +428,7 @@ function renderTable() {
       const fresh = freshness(e);
       return `<tr data-id="${esc(e.id)}" tabindex="0"${fresh ? ` class="fresh-${fresh}"` : ""}>
         <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}${zTag(e)}</div></td>
-        <td>${statusBadge(e.status, e.windows)}${liveText}</td>
+        <td>${statusBadge(e.status, e.windows, e.nature)}${e.nature ? "" : liveText}</td>
         <td class="num"><span class="nowrap">${fmtIST(e.trigger_time)}</span><div class="ev-sub">${fmtAgo(e.trigger_time, now)}</div></td>
         <td class="col-inst">${missionBadge(e.instrument)}<div class="ev-sub">${esc((e.instrument || "").split("/").pop().trim())}${(e.detections || []).length > 1 ? ` · +${e.detections.length - 1} more` : ""}</div></td>
         <td class="num"><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub">${e.counterpart ? `<span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : esc(e.best_instrument || "")}</div></td>
@@ -456,7 +457,7 @@ function bindTableWindow() {
 function renderListSummary(events) {
   document.getElementById("list-count").textContent = events.length;
   const latest = [...events].filter((e) => e.trigger_time).sort((a, b) => (a.trigger_time < b.trigger_time ? 1 : -1))[0];
-  const observable = events.filter((e) => OBSERVABLE.has(e.status)).length;
+  const observable = events.filter(isObservable).length;
   document.getElementById("list-summary").textContent = latest
     ? `Latest: ${latest.event_name || latest.name} · ${fmtAgo(latest.trigger_time)} · ${observable} observable`
     : "";

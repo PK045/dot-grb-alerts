@@ -100,7 +100,8 @@ function mission(instrument) {
 }
 
 /* Badge for the DOT status, phrased for the present moment using the stored windows. */
-function statusBadge(status, windows) {
+function statusBadge(status, windows, nature) {
+  if (nature) return `<span class="badge past" title="GCN Circular ${esc(String(nature.circular))}: not a GRB">${esc(nature.label)}</span>`;
   const meta = STATUS[status] || STATUS.pending;
   if (!meta.observable) return `<span class="badge ${meta.tone}">${esc(meta.label)}</span>`;
   const live = windowState(windows);

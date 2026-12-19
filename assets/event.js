@@ -65,6 +65,10 @@ function renderHead() {
     `<span class="muted">${fmtAgo(record.trigger_time)}</span>`,
   ];
   for (const alias of record.aliases || []) meta.push(`<span class="tag">${esc(alias)}</span>`);
+  if (record.nature) {
+    const what = record.nature.label === "Not a GRB" ? "not a GRB" : `${record.nature.label.toLowerCase()}, not a GRB`;
+    meta.push(`<span class="tag nature">🚫 <a href="https://gcn.nasa.gov/circulars/${esc(String(record.nature.circular))}" target="_blank" rel="noopener">GCN ${esc(String(record.nature.circular))}</a>: ${esc(what)}</span>`);
+  }
   document.getElementById("ev-meta").innerHTML = meta.join("");
   renderLive();
 }
@@ -72,7 +76,7 @@ function renderHead() {
 function renderLive() {
   const vis = record.visibility || {};
   const live = windowState(vis.windows);
-  document.getElementById("ev-status").innerHTML = statusBadge(record.status, vis.windows);
+  document.getElementById("ev-status").innerHTML = statusBadge(record.status, vis.windows, record.nature);
   const countdown = document.getElementById("ev-countdown");
   const sub = document.getElementById("ev-countdown-sub");
   if (live.state === "open" || live.state === "future") {

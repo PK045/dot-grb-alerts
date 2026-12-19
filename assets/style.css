@@ -1059,3 +1059,8 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
 .night-control.vis-night { margin: 0 0 12px; }
 .night-control[hidden] { display: none; }
 .fd-lsmag { margin: 10px 0 8px; }
+
+/* A trigger the Circulars say is not a GRB */
+.tag.nature { background: color-mix(in srgb, var(--warn, #b7791f) 14%, transparent); color: var(--ink); }
+.tag.nature a { color: inherit; text-decoration: underline; }
+.too-window { margin: 0 0 10px; color: var(--ink-2); font-size: 13.5px; }

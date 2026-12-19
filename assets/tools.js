@@ -1,12 +1,159 @@
-/* Trigger page tools: a printable finding chart and a GCN Circular draft.
-   Both run in the browser. The finding chart fetches one survey cutout from the
-   CDS hips2fits service; the Circular draft sends nothing anywhere. */
+/* Trigger page tools: a printable finding chart, a ToO request and a GCN Circular draft.
+   All run in the browser. The finding chart fetches one survey cutout from the
+   CDS hips2fits service; the drafts send nothing anywhere. */
 
 function setupEventTools() {
   const finder = `finder.html?id=${encodeURIComponent(record.id)}`;
   for (const id of ["fc-finder", "aladin-finder"]) { const link = document.getElementById(id); if (link) link.href = finder; }
   setupFindingChart();
+  setupToo();
   setupDraft();
+}
+
+/* ---------------- ToO request draft ---------------- */
+const too = { dirty: false };
+const TOO_SAVED = ["pid", "hours", "type", "inst", "name"];
+
+function fmt12(ms) {   // "6:40 p.m." in IST, as in a ToO request
+  const d = new Date(ms + IST_SHIFT);
+  const h = d.getUTCHours(), m = d.getUTCMinutes();
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a.m." : "p.m."}`;
+}
+function fmtDMY(ms) {   // "17/12/2026", IST calendar date
+  const [y, mo, d] = istDateString(ms).split("-");
+  return `${d}/${mo}/${y}`;
+}
+const round5 = (ms) => Math.round(ms / 300000) * 300000;
+const ceil5 = (ms) => Math.ceil(ms / 300000) * 300000;    // a window starts no earlier than it opens
+const floor5 = (ms) => Math.floor(ms / 300000) * 300000;  // and ends no later than it closes
+
+function setupToo() {
+  const $ = (id) => document.getElementById(id);
+  const night = currentNight(), dusk = night.twilight.astronomical.evening;
+  $("too-night").value = istDateString(dusk ? dusk.getTime() : Date.now());
+  for (const key of TOO_SAVED) {
+    try { const v = localStorage.getItem(`dot-too-${key}`); if (v !== null) $(`too-${key}`).value = v; } catch { /* none */ }
+  }
+  try { const v = localStorage.getItem("dot-too-present"); if (v !== null) $("too-present").checked = v === "1"; } catch { /* none */ }
+  const changed = () => {
+    try {
+      for (const key of TOO_SAVED) localStorage.setItem(`dot-too-${key}`, $(`too-${key}`).value);
+      localStorage.setItem("dot-too-present", $("too-present").checked ? "1" : "0");
+    } catch { /* private mode */ }
+    if (!too.dirty) buildToo(); else updateTooMail();
+  };
+  for (const id of ["too-night", "too-pid", "too-hours", "too-type", "too-inst", "too-name", "too-present"]) {
+    $(id).addEventListener(id === "too-night" || id === "too-type" || id === "too-present" ? "change" : "input", changed);
+  }
+  for (const id of ["too-text", "too-subject"]) {
+    $(id).addEventListener("input", () => { too.dirty = true; $("too-rebuild").hidden = false; updateTooMail(); });
+  }
+  $("too-rebuild").addEventListener("click", () => { too.dirty = false; $("too-rebuild").hidden = true; buildToo(); });
+  $("too-copy-subject").addEventListener("click", (e) => copyText($("too-subject").value, e.currentTarget));
+  $("too-copy-text").addEventListener("click", (e) => copyText($("too-text").value, e.currentTarget));
+  buildToo();
+}
+
+function updateTooMail() {
+  const $ = (id) => document.getElementById(id);
+  $("too-mail").href = `mailto:?subject=${encodeURIComponent($("too-subject").value)}&body=${encodeURIComponent($("too-text").value)}`;
+}
+
+/* The night's DOT window for the best position, and a preferred slot of the requested length. */
+function tooPlan(dateStr, hours) {
+  const best = bestPosition();
+  if (best.ra === null || best.ra === undefined) return null;
+  const report = nightOfDate(dateStr);
+  const dusk = report.twilight.astronomical.evening, dawn = report.twilight.astronomical.morning;
+  if (!dusk || !dawn) return null;
+  const track = darkTrack(best.ra, best.dec, dusk.getTime(), dawn.getTime(), minAlt, 5);
+  if (!track.windows.length) return { best, track, window: null };
+  const window = track.windows.find(([a, b]) => track.best && a <= track.best.t && track.best.t <= b)
+    || track.windows.reduce((x, y) => (y[1] - y[0] > x[1] - x[0] ? y : x));
+  // Highest point inside the window, then the requested slot centred on it and kept inside.
+  let peak = { t: window[0], alt: -90 };
+  for (let t = window[0]; t <= window[1]; t += 300000) {
+    const alt = altitudeJ2000(best.ra, best.dec, new Date(t));
+    if (alt > peak.alt) peak = { t, alt };
+  }
+  const open = [ceil5(window[0]), floor5(window[1])];
+  const span = Math.min(hours * 3600000, open[1] - open[0]);
+  let start = Math.max(open[0], round5(peak.t - span / 2));
+  start = Math.min(start, open[1] - span);
+  const slot = [start, start + span];
+  const moon = moonIllumination(new Date(peak.t));
+  return { best, track, window: open, peak, slot, moon, report };
+}
+
+function buildToo() {
+  const $ = (id) => document.getElementById(id);
+  const hours = Math.max(0.25, parseFloat($("too-hours").value) || 1);
+  const plan = tooPlan($("too-night").value, hours);
+  const name = record.event_name || record.name;
+  const others = (record.aliases || []).filter((a) => /^(EP|GRB)/.test(a) && a !== name);
+  const label = others.length ? `${name} (${others[0]})` : name;
+  const cp = record.counterpart;
+  const nightDMY = $("too-night").value ? $("too-night").value.split("-").reverse().join("/") : "[date]";
+  const type = $("too-type").value;
+  const object = cp && cp.kind === "optical" ? `the optical afterglow of ${label}` : label;
+  const pid = $("too-pid").value.trim() || "[Proposal ID]";
+  const amount = hours === 1 ? "one hour" : hours === 2 ? "two hours" : `${hours} hours`;
+  const info = $("too-window");
+
+  let timing;
+  if (!plan) {
+    timing = "[No position or no astronomical darkness for this night.]";
+    info.textContent = "No position for this trigger yet, or no darkness on this night.";
+  } else if (!plan.window) {
+    timing = "[The source has no DOT window on this night.]";
+    info.textContent = `No DOT window on the night of ${nightDMY}: the source does not reach ${minAlt}° in astronomical darkness. Try another night.`;
+  } else {
+    const [w0, w1] = plan.window, [s0, s1] = plan.slot, peakAlt = Math.round(plan.peak.alt);
+    const at = `${fmt12(Math.min(Math.max(round5(plan.peak.t), w0), w1))} IST`;
+    const dec = plan.best.dec, dur = (w1 - w0) / 3600000;
+    let elevation;
+    if (peakAlt < 40 && dec > 50) {
+      elevation = `Due to the high declination of the source, it remains at low elevation from Devasthal, reaching only about ${peakAlt}° (at ${at}).`;
+    } else if (peakAlt < 40 || dur < 2.5) {
+      elevation = `Due to the ${dec < 10 ? "low declination" : "position"} of the source, it is observable at a favourable elevation for a relatively short duration, reaching about ${peakAlt}° at ${at}.`;
+    } else {
+      elevation = `The source is well placed from Devasthal, reaching about ${peakAlt}° at ${at}.`;
+    }
+    const sameSlot = s0 === w0 && s1 === w1;
+    const range = fmtDMY(w0) === fmtDMY(w1) ? `${fmt12(w0)} to ${fmt12(w1)} IST (${fmtDMY(w0)})`
+      : `${fmt12(w0)} IST (${fmtDMY(w0)}) to ${fmt12(w1)} IST (${fmtDMY(w1)})`;
+    timing = `${elevation} Therefore, we request that the observations be carried out strictly within the available window of ${range}${sameSlot ? "" : `, preferably between ${fmt12(s0)} and ${fmt12(s1)}`}`;
+    timing += /\.$/.test(timing) ? "" : ".";   // "p.m." already ends the sentence
+    const fit = cp ? fitDecay(record.photometry) : null;
+    if (fit) {
+      const mid = (s0 + s1) / 2, [bright, faint] = fit.range((mid - Date.parse(record.trigger_time)) / 1000);
+      const band = fit.band === "r-like" ? "r" : fit.band;
+      const span = faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
+      timing += ` The afterglow is expected at about ${band} ≈ ${span} mag then, from its fading in the GCN Circulars, so an early start is important.`;
+    }
+    info.innerHTML = `Night of ${esc(nightDMY)} · window <strong>${esc(fmt12(w0))}–${esc(fmt12(w1))} IST</strong> (${Math.round(dur * 10) / 10} h, altitude ≥ ${minAlt}°) · highest ${peakAlt}° at ${esc(at)} · preferred slot ${esc(fmt12(s0))}–${esc(fmt12(s1))} · Moon ${Math.round(plan.moon.fraction * 100)}% lit`;
+  }
+  const inst = $("too-inst").value.trim();
+  const best = bestPosition();
+  const where = cp ? `${COUNTERPART_LABEL[cp.kind]} position, uncertainty ${fmtRadius(cp.radius_arcsec)}, GCN Circ. ${cp.circular}`
+    : best.radius_arcsec ? `${(best.instrument || "Best").replace(/\s*\/\s*/g, "/")} position, error radius ${fmtRadius(best.radius_arcsec)}` : "";
+  const lines = [
+    "Respected Sir/Ma'am,", "",
+    `We request to trigger ToO observation time on the 3.6m DOT during the night of ${nightDMY} for ${type} follow-up observations of ${object} under Proposal ID ${pid}.`, "",
+    `We kindly request a total of ${amount} of observation time (including overheads). ${timing}${inst ? ` We request the observations with ${inst}.` : ""}`, "",
+    "The source information is as follows:", "",
+    `Object: ${label}`, "",
+    `R.A. (J2000): ${fmtRA(best.ra)}`,
+    `Dec. (J2000): ${fmtDec(best.dec)}`,
+    ...(where ? ["", `(${where})`] : []), "",
+    "Furthermore, we kindly request you to share the data soon after the observations so that we can plan further follow-up observations depending on the source brightness.",
+    ...($("too-present").checked ? ["I will be present at the Devasthal site to carry out the observations."] : []), "",
+    "Thanks and regards,",
+    $("too-name").value.trim() || "[Your name]",
+  ];
+  $("too-subject").value = `ToO request: 3.6m DOT, ${label}, night of ${nightDMY} (Proposal ${pid})`;
+  $("too-text").value = lines.join("\n");
+  updateTooMail();
 }
 
 /* ---------------- finding chart ---------------- */
