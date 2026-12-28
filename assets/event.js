@@ -65,6 +65,7 @@ function renderHead() {
     `<span class="muted">${fmtAgo(record.trigger_time)}</span>`,
   ];
   for (const alias of record.aliases || []) meta.push(`<span class="tag">${esc(alias)}</span>`);
+  if (record.high_z && !record.nature) meta.push(`<a class="tag kind highz" href="#cp-card" title="${esc(highZTitle(record.high_z))}">High z?</a>`);
   if (record.nature) {
     const what = record.nature.label === "Not a GRB" ? "not a GRB" : `${record.nature.label.toLowerCase()}, not a GRB`;
     meta.push(`<span class="tag nature">🚫 <a href="https://gcn.nasa.gov/circulars/${esc(String(record.nature.circular))}" target="_blank" rel="noopener">GCN ${esc(String(record.nature.circular))}</a>: ${esc(what)}</span>`);
@@ -1094,6 +1095,7 @@ async function main() {
       <form class="empty-search" action="./" method="get"><input type="search" name="q" value="${esc(id.replace(/^GRB_/, "").slice(0, 6))}" aria-label="Search triggers"><button class="btn" type="submit">Search triggers</button></form>`;
     return;
   }
+  useVega(record.photometry);
   try { const idx = await fetchJSON("data/events.json"); minAlt = idx.min_alt || 20; dfotAlt = idx.min_alt_dfot || 30; } catch { /* defaults */ }
   for (const node of document.querySelectorAll(".min-alt")) node.textContent = minAlt;
   readViewParams();
@@ -1209,7 +1211,7 @@ function renderNights() {
     const cloud = n.windows.length ? cloudOver(nightsForecast, n.windows[0][0], n.windows[n.windows.length - 1][1]) : null;
     const tip = n.minutes
       ? `${n.windows.map(([a, b]) => `${fmtIST(new Date(a).toISOString(), "time")}–${fmtIST(new Date(b).toISOString(), "time")}`).join(", ")} IST · highest ${n.when.alt.toFixed(0)}° at ${fmtIST(new Date(n.when.t).toISOString(), "time")}`
-        + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ${fmtMagRange(mag)} mag` : "")
+        + ` · Moon ${Math.round(n.moonFraction * 100)}% ${n.moonUp ? `${n.moonSep.toFixed(0)}° away` : "down"}` + (mag ? ` · expected ${dotFilter(fit.band).filter} ${fmtMagRange(mag)} mag` : "")
         + (cloud ? ` · forecast cloud ${Math.round(cloud.total)}%` : "")
       : `Not above ${minAlt}° in astronomical darkness`;
     return `<button type="button" class="night-cell ${cls}" data-date="${n.date}" title="${esc(tip)}">
@@ -1232,13 +1234,41 @@ function renderNights() {
 /* ---------------- counterpart, light curve, exposure ---------------- */
 const BAND_CLASS = (band) => /^(u|U|B|g|VT_B)$/.test(band) ? "b-blue" : /^(i|I|z|y)$/.test(band) ? "b-ir" : /^(J|H|K)$/.test(band) ? "b-nir" : "b-red";
 
+/* Why the burst may be at high redshift: what a Circular says and how red the colours are. */
+function highZReasons({ said, colour }) {
+  const gcn = (id) => `<a href="#circ-${id}" data-circ="${id}">GCN ${id}</a>`;
+  const out = [];
+  if (said) out.push(`${gcn(said.circular)} suggests ${said.text === "high z" ? "a high redshift" : `<strong>${esc(said.text)}</strong>`}: “${esc(said.quote)}”`);
+  if (colour) {
+    out.push(`<strong>${esc(colour.bands[0])} − ${esc(colour.bands[1])} ${colour.limit ? "&gt;" : "="} ${colour.colour.toFixed(1)}</strong> (AB) at T+${esc(fmtLcTime(colour.t))}, from ${colour.circulars.map(gcn).join(" and ")}. A normal afterglow has ${colour.normal.toFixed(1)}`);
+  }
+  return out;
+}
+function highZTitle({ said, colour }) {
+  return [said ? `GCN ${said.circular} suggests ${said.text === "high z" ? "a high redshift" : said.text}` : "",
+    colour ? `${colour.bands[0]} − ${colour.bands[1]} ${colour.limit ? ">" : "="} ${colour.colour.toFixed(1)}, a normal afterglow has ${colour.normal.toFixed(1)}` : ""].filter(Boolean).join("; ");
+}
+function renderHighZ() {
+  const box = document.getElementById("cp-highz");
+  box.hidden = !record.high_z || !!record.nature;
+  if (box.hidden) return;
+  box.innerHTML = `<strong class="hz-title">Possible high redshift</strong>
+    <ul>${highZReasons(record.high_z).map((r) => `<li>${r}</li>`).join("")}</ul>
+    <p>Dust in the host reddens a source in the same way, so this is a hint, not a redshift. If it is real, the light below Lyα is missing: go to z, J, H or Ks (TANSPEC, TIRCAM2) rather than r.</p>`;
+}
+
 function renderCounterpart() {
   const card = document.getElementById("cp-card");
-  const list = record.counterparts || [];
-  if (!list.length) { card.hidden = true; return; }
+  const list = record.counterparts || [], rows = record.photometry || [];
+  if (!list.length && !rows.length) { card.hidden = true; return; }
   card.hidden = false;
   const main = record.counterpart;
-  document.getElementById("cp-hint").textContent = main
+  renderHighZ();
+  document.getElementById("cp-title").textContent = list.length ? "Counterpart and brightness" : "Search limits";
+  card.querySelector(".cp-body").classList.toggle("limits-only", !list.length);
+  document.getElementById("cp-hint").textContent = !list.length
+    ? "No counterpart reported yet; these are the upper limits in the Circulars"
+    : main
     ? `${COUNTERPART_LABEL[main.kind]} reported in GCN ${main.circular}${main.confirmations > 1 ? `, repeated in ${main.confirmations - 1} more` : ""} · the page now uses this position`
     : "Candidates reported in Circulars; none confirmed yet, so the page keeps the notice position";
   document.getElementById("cp-list").innerHTML = list.map((c, i) => `
@@ -1253,14 +1283,14 @@ function renderCounterpart() {
     const c = list[Number(button.dataset.cp)];
     button.addEventListener("click", () => copyText(`${fmtRA(c.ra)} ${fmtDec(c.dec)}`, button));
   }
-  for (const link of document.querySelectorAll("#cp-list [data-circ]")) {
+  for (const link of document.querySelectorAll("#cp-list [data-circ], #cp-highz [data-circ]")) {
     link.addEventListener("click", () => { const d = document.getElementById(`circ-${link.dataset.circ}`); if (d) d.open = true; });
   }
   renderLightCurve(main);
 }
 
 const fmtLcTime = (sec) => sec < 600 ? `${Math.round(sec)} s` : fmtDuration(sec * 1000);
-const lcPointLabel = (p) => `${p.band === "?" ? "Unknown band" : p.band} ${p.upper ? "fainter than" : ""} ${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} at T+${fmtLcTime(p.t)}, GCN ${p.circular}`.replace(/\s+/g, " ");
+const lcPointLabel = (p) => `${p.band === "?" ? "Unknown band" : p.band} ${p.upper ? "fainter than" : ""} ${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""}${isVegaBand(p.band) ? " Vega" : ""} at T+${fmtLcTime(p.t)}, GCN ${p.circular}`.replace(/\s+/g, " ");
 
 /* Hovering a measurement rings it, dims the rest and shows its values with links to the Circular.
    The card stays while the pointer moves onto it, so the links can be clicked; a tap or Enter pins it. */
@@ -1309,7 +1339,8 @@ function setupLightCurveHover(rows, t0, W, H) {
     const when = new Date(t0 + p.t * 1000);
     const band = p.band === "?" ? "band not given" : p.band;
     tip.innerHTML = `
-      <b>${p.upper ? "&gt; " : ""}${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} <span class="lc-tip-band">${esc(band)}${p.upper ? " · upper limit" : ""}</span></b>
+      <b>${p.upper ? "&gt; " : ""}${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} <span class="lc-tip-band">${esc(band)}${isVegaBand(p.band) ? " (Vega)" : ""}${p.upper ? " · upper limit" : ""}</span></b>
+      ${p.quoted !== undefined ? `<span class="lc-tip-row muted">Quoted as ${p.quoted.toFixed(2)} AB</span>` : ""}
       <span class="lc-tip-row">T+${esc(fmtLcTime(p.t))} · ${esc(fmtIST(when, "date"))} ${esc(fmtIST(when, "time"))} IST</span>
       ${p.early ? `<span class="lc-tip-row muted">First 15 min, not used in the fit</span>` : ""}
       <span class="lc-tip-row lc-tip-src">GCN ${esc(id)}${subject ? ` · ${esc(subject.replace(/^[^:]{0,40}:\s*/, ""))}` : ""}</span>
@@ -1358,7 +1389,7 @@ function renderLightCurve(main) {
   const box = document.getElementById("cp-lc");
   const rows = (record.photometry || []);
   const advice = document.getElementById("cp-advice");
-  if (!main || !rows.length) {
+  if (!rows.length) {
     box.hidden = true;
     advice.innerHTML = main ? `<p class="muted">No magnitudes for this source in the Circulars yet, so no brightness estimate.</p>` : "";
     return;
@@ -1389,7 +1420,9 @@ function renderLightCurve(main) {
       const xa = X(Math.max(tMin, (a - t0) / 1000)), xb = X(Math.max(tMin, (b - t0) / 1000));
       parts.push(`<rect class="lc-window" x="${xa}" y="${T}" width="${Math.max(2, xb - xa)}" height="${H - T - B}"/>`);
     }
-    parts.push(`<text class="lc-window-label" x="${X((next.windows[0][0] - t0) / 1000) + 4}" y="${T + 12}">DOT ${next === nights[0] ? "tonight" : esc(next.date.slice(5))}</text>`);
+    // Right of the window's start, or left of it when that would run off the plot.
+    const xw = X((next.windows[0][0] - t0) / 1000), left = xw + 80 > W - R;
+    parts.push(`<text class="lc-window-label" x="${left ? xw - 4 : xw + 4}" y="${T + 12}"${left ? ` text-anchor="end"` : ""}>DOT ${next === nights[0] ? "tonight" : esc(next.date.slice(5))}</text>`);
   }
   if (fit) {
     // Fitted fade up to the last detection; after it, a wedge from the fitted slope (bright)
@@ -1430,27 +1463,35 @@ function renderLightCurve(main) {
     + (rows.some((p) => p.early) ? `<span class="early-key">○ first 15 min, not fitted</span>` : "");
 
   if (!fit || !next || !predicted) {
-    advice.innerHTML = `<p class="muted">${fit ? "No DOT window in the next 14 nights to estimate for." : "Only upper limits so far: no brightness estimate."}</p>`;
+    const deep = rows.reduce((a, b) => (b.mag > a.mag ? b : a));
+    advice.innerHTML = `<p class="muted">${fit ? "No DOT window in the next 14 nights to estimate for."
+      : `Only upper limits so far, so no brightness estimate. The deepest is ${esc(deep.band === "?" ? "" : deep.band)} &gt; ${deep.mag.toFixed(1)} at T+${fmtLcTime(deep.t)}.`}</p>`;
     return;
   }
   const when = new Date(Math.max(next.when.t, Date.now()));
   const alt = altitudeJ2000(main.ra, main.dec, when), airmass = airmassAt(Math.max(alt, minAlt));
   const moon = moonPosition(when), moonAlt = moonAltitude(when), moonUp = moonAlt > 0, sep = angularDistance(main.ra, main.dec, moon.ra, moon.dec);
-  const sky = skyBrightness({ fraction: moonIllumination(when).fraction, sep, moonAlt, targetAlt: alt });
-  const adv = exposureAdvice(range, sky, airmass);
+  // Magnitudes and exposures stay in the band the fade was measured in.
+  const { filter, stand } = dotFilter(fit.band), vega = isVegaBand(filter), system = vega ? " (Vega)" : "";
+  const moonNow = { fraction: moonIllumination(when).fraction, sep, moonAlt, targetAlt: alt };
+  const nir = nirFromRed(fit, range, !!record.high_z);
+  const adv = exposureAdvice(range, filter, { moon: moonNow, airmass, nir });
+  const sky = skyBrightness(moonNow, filter);
   const fitText = fit.assumed
     ? `one detection, assuming the usual fade F ∝ t<sup>−1</sup>`
     : `fade α = ${fit.alpha.toFixed(2)} fitted to ${fit.n} ${esc(fit.band)} points`;
   advice.innerHTML = `
-    <p class="cp-expect"><strong>${fmtMagRange(range)} mag</strong> expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
-      <span class="muted">(${fitText}${fit.band !== "r-like" && !RED_BANDS.has(fit.band) ? `; ${esc(fit.band)} treated as r` : ""})</span></p>
+    <p class="cp-expect"><strong>${esc(filter)} ${fmtMagRange(range)} mag</strong>${system} expected ${next === nights[0] ? "tonight" : `on ${esc(next.date)}`} at ${fmtIST(when.toISOString(), "time")} IST
+      <span class="muted">(${fitText}${stand ? `; ${fit.band === "?" ? "no band given, taken as" : `${esc(fit.band)} stands for`} ${esc(filter)}` : ""})</span></p>
+    ${bandRank(filter) === 2 ? `<p class="muted small-print">No Circular gives a red (r-like) fade yet, so the magnitude and the exposure times are for ${esc(filter)} itself, with the DOT cameras that have that filter.</p>` : ""}
     ${range[1] - range[0] >= 0.05 ? `<p class="muted small-print">The bright end keeps the fitted fade; the faint end assumes it steepened to α = ${STEEP_ALPHA} after the last measurement, as after a jet break. Exposure times below run from the bright end (${range[0].toFixed(1)} mag) to the faint end (${range[1].toFixed(1)} mag).</p>` : ""}
     ${rows.some((p) => p.early) ? `<p class="muted small-print">Measurements from the first 15 minutes are plotted but left out of the fit (early rise or reverse-shock flash).</p>` : ""}
     ${fit.fasterFade ? `<p class="cp-warn">A later upper limit is fainter than the fitted fade allows: the source has faded faster, so expect the faint end or fainter.</p>` : ""}
-    <p class="muted small-print">Sky r ${sky.toFixed(1)} mag/arcsec² (Moon ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away, ${moonAlt.toFixed(0)}° up; Krisciunas & Schaefer 1991` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
+    <p class="muted small-print">Sky ${esc(filter)} ${sky.toFixed(1)} mag/arcsec² (${filter && DOT_PHOT.bands[filter].moon === null ? "the Moon hardly matters in the infrared; Moon" : "Moon"} ${moonUp ? `${Math.round(moonIllumination(when).fraction * 100)}% lit, ${sep.toFixed(0)}° away, ${moonAlt.toFixed(0)}° up; Krisciunas & Schaefer 1991` : "down"}) · airmass ${airmass.toFixed(2)} · seeing ${DOT_PHOT.seeing}″</p>
     <div class="exp-grid">
-      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} · ${x.band} imaging</strong>${x.band === "J" ? `<span class="muted">J ≈ ${fmtMagRange(x.mags)} (AB)</span>` : ""}<span>S/N 5 in <b>${fmtExposureRange(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposureRange(x.s10)}</b></span></div>`).join("")}
-      <div class="exp ${adv.spec.cls}"><strong>ADFOSC spectrum</strong><span><b>${esc(adv.spec.label)}</b></span><span class="muted">${esc(adv.spec.note)}</span></div>
+      ${adv.imaging.map((x) => `<div class="exp ${x.cls}"><strong>${esc(x.inst)} · ${esc(x.band)} imaging</strong>${x.from ? `<span class="muted">J ≈ ${fmtMagRange(x.mags)} Vega, ${esc(x.from)}</span>` : ""}<span>S/N 5 in <b>${fmtExposureRange(x.s5)}</b></span><span>S/N 10 in <b>${fmtExposureRange(x.s10)}</b></span></div>`).join("")}
+      ${adv.spec ? `<div class="exp ${adv.spec.cls}"><strong>${esc(adv.spec.inst)} spectrum</strong><span><b>${esc(adv.spec.label)}</b></span><span class="muted">${esc(adv.spec.note)}</span></div>` : ""}
     </div>
-    <p class="muted small-print">Rough estimates from a simple signal-to-noise model with assumed DOT numbers (collecting area, throughput, sky). Use them to choose between "go" and "too faint", not to set exposure times. TANSPEC is scaled to its measured limits (r′ 22.5 and J 20.5 Vega at S/N 10 in 1 h; Sharma et al. 2022). J is r − ${AFTERGLOW_R_MINUS_J.toFixed(1)}, the colour of a typical afterglow (F<sub>ν</sub> ∝ ν<sup>−0.75</sup>) without dust; the J sky is ${DOT_PHOT.bands.J.skyDark} mag/arcsec² (AB).</p>`;
+    <p class="muted small-print">On-source time from a simple signal-to-noise model, without overheads. Sky and extinction are measured at Devasthal, and the throughput of each camera is scaled to published detections, which the model matches within about 0.5 mag${adv.imaging.some((x) => x.assumed) ? ` (no published value for ${[...new Set(adv.imaging.filter((x) => x.assumed).map((x) => `${x.inst} ${x.band}`))].map(esc).join(", ")}: assumed)` : ""}. Use the times to choose between "go" and "too faint", not to set exposures.${nir?.typical ? ` TANSPEC J assumes the colour of a normal afterglow (r − J = ${AFTERGLOW_R_MINUS_J.toFixed(1)} with J in Vega), without dust.` : nir?.anchor ? ` TANSPEC J starts from the ${esc(nir.anchor)} magnitude, because at high redshift the r light is absorbed and would make J look too faint.` : ""}
+      Sources: <a href="https://arxiv.org/abs/2111.13018" target="_blank" rel="noopener">Kumar 2022</a>, <a href="https://arxiv.org/abs/2010.02515" target="_blank" rel="noopener">Sagar 2020</a>, <a href="https://arxiv.org/abs/2207.07878" target="_blank" rel="noopener">Sharma 2022</a>, <a href="https://arxiv.org/abs/1802.05008" target="_blank" rel="noopener">Baug 2018</a>.</p>`;
 }

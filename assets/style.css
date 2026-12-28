@@ -516,6 +516,7 @@ table.events tbody tr:last-child td { border-bottom: 0; }
 .circulars summary .tag { font-weight: 500; }
 .tag.kind { border-color: transparent; font-weight: 700; }
 .tag.kind.z { background: var(--violet-bg, rgba(177,151,252,.16)); color: var(--moon); }
+.tag.kind.highz { background: color-mix(in srgb, #ff6f6f 16%, transparent); color: color-mix(in srgb, #ff6f6f 78%, var(--ink)); text-decoration: none; }
 .tag.kind.cp { background: var(--green-bg); color: var(--green); }
 .tag.kind.ul { background: var(--panel-2); color: var(--muted); }
 .tag.kind.x { background: var(--blue-bg); color: var(--blue); }
@@ -634,8 +635,8 @@ table.events tbody tr:hover { background: var(--inner); }
 .mini.check input { accent-color: var(--accent); }
 .plan-window { overflow-x: auto; }
 .plan-table { width: 100%; border-collapse: collapse; }
-.plan-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
-.plan-table td { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.plan-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 8px 9px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.plan-table td { padding: 10px 9px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 .plan-table tbody tr { cursor: pointer; }
 .plan-table tbody tr:hover { background: var(--panel-2); }
 .plan-table tbody tr:last-child td { border-bottom: 0; }
@@ -645,6 +646,10 @@ table.events tbody tr:hover { background: var(--inner); }
 .verdict-chip.large, .verdict-chip.wait, .verdict-chip.unknown { background: var(--red-bg); color: var(--red); }
 .plan-table td.num, .plan-table td.num .ev-sub { white-space: nowrap; }
 .plan-mag.none strong { color: var(--muted); font-weight: 600; }
+.plan-mag .verdict-chip { margin-top: 2px; }
+.verdict-chip.none { background: var(--panel-2); color: var(--muted); }
+.plan-warn { color: var(--amber); }
+.plan-tools .seg button { padding: 5px 12px; }
 .plan-foot { font-size: 12.5px; margin: 12px 0 0; }
 .plan-print-title { display: none; }
 
@@ -661,7 +666,11 @@ table.events tbody tr:hover { background: var(--inner); }
   body.print-plan #plan * { color: #000 !important; background: transparent !important; -webkit-text-fill-color: #000 !important; }
   body.print-plan .plan-table td, body.print-plan .plan-table th { border-bottom: 1px solid #bbb !important; padding: 6px 8px; }
   body.print-plan .badge::before { display: none; }
-  body.print-plan .plan-table td.num, body.print-plan .plan-table td.num .ev-sub { white-space: normal; }
+  body.print-plan .plan-table { font-size: 12px; }
+  body.print-plan .plan-table .ev-sub, body.print-plan .plan-table .verdict-chip { font-size: 10.5px; }
+  body.print-plan .plan-table td, body.print-plan .plan-table th { padding: 5px 6px; }
+  body.print-plan .plan-table th { font-size: 10px; }
+  body.print-plan .plan-table .verdict-chip { padding: 0; }
 }
 
 /* ---------------- live banner ---------------- */
@@ -793,6 +802,14 @@ table.events tbody tr:hover { background: var(--inner); }
 .lc-legend .fit-key::before { content: ""; display: inline-block; width: 18px; border-top: 2px dashed var(--ink-2); margin-right: 5px; vertical-align: middle; }
 .lc-legend .fit-key.assumed::before { border-top-style: dotted; }
 .cp-advice { margin-top: 10px; }
+.cp-body.limits-only { grid-template-columns: 1fr; }
+.cp-body.limits-only .cp-list { display: none; }
+.cp-body.limits-only .lc-wrap { max-width: 760px; }
+.highz-note { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, #ff6f6f 8%, var(--inner)); border: 1px solid color-mix(in srgb, #ff6f6f 32%, var(--inner-edge)); font-size: 13px; color: var(--ink-2); }
+.highz-note[hidden] { display: none; }
+.highz-note .hz-title { color: var(--ink); font-size: 14px; }
+.highz-note ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; }
+.highz-note p { margin: 6px 0 0; }
 .cp-advice p { margin: 6px 0; }
 .cp-expect strong { font-size: 18px; color: var(--accent); }
 .cp-warn { color: var(--amber); font-size: 13px; }
@@ -1088,3 +1105,17 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
 .tag.nature { background: color-mix(in srgb, var(--warn, #b7791f) 14%, transparent); color: var(--ink); }
 .tag.nature a { color: inherit; text-decoration: underline; }
 .too-window { margin: 0 0 10px; color: var(--ink-2); font-size: 13.5px; }
+
+/* Is the observer running? */
+.observer-state { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.observer-state[hidden] { display: none; }
+.observer-state i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.observer-state.ok i { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
+.observer-state.late i { background: var(--amber); } .observer-state.late { color: var(--ink-2); }
+.observer-state.down i { background: var(--red); } .observer-state.down { color: var(--ink); font-weight: 600; }
+
+/* The instrument names are longer than a phone is wide. */
+.fov-tools { max-width: 100%; min-width: 0; }
+.fov-tools select { max-width: 100%; min-width: 0; }
+main .card { min-width: 0; }
+.fov-tools label { max-width: 100%; min-width: 0; }

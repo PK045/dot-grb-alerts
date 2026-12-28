@@ -788,6 +788,16 @@ function fitDecay(photometry) {
   return fit;
 }
 
+/* J, H and K are plotted, fitted and quoted in Vega, the system of 2MASS and of the TANSPEC and
+   TIRCAM2 limits. A Circular that gives them in AB is converted; the quoted value stays in p.quoted. */
+function useVega(photometry) {
+  for (const p of photometry || []) {
+    const filt = DOT_PHOT.bands[p.band];
+    if (p.ab && filt?.vega && p.quoted === undefined) { p.quoted = p.mag; p.mag = Math.round((p.mag - filt.ab) * 1000) / 1000; }
+  }
+}
+const isVegaBand = (band) => !!DOT_PHOT.bands[band]?.vega;
+
 function fmtMagRange([bright, faint]) {
   return faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
 }
@@ -802,99 +812,194 @@ function brightnessTime(track, trigger, now = Date.now()) {
   return t > trigger ? t : null;
 }
 
-/* ---------------- DOT exposure estimate ----------------
-   A simple CCD signal-to-noise model with assumed numbers. They are rough: change them
-   here when better values for DOT are known. */
+/* ---------------- DOT and DFOT exposure estimate ----------------
+   A simple CCD signal-to-noise model, band by band. The sky and extinction are measured at
+   Devasthal and the throughputs are scaled so that the model reproduces published detections
+   (within ~0.4 mag); values marked "assumed" have no published measurement behind them.
+   Sources: Kumar et al. 2022 (arXiv:2111.13018: sky, extinction), Sagar et al. 2020
+   (arXiv:2010.02515, Table 1: SPIM, ADFOSC and TIRCAM2 detections), Sharma et al. 2022
+   (arXiv:2207.07878, Table 6: TANSPEC), Baug et al. 2018 (arXiv:1802.05008: TIRCAM2, NIR sky)
+   and the DFOT GRB Circulars 28781, 29345 and 43665. */
 const DOT_PHOT = {
-  area_m2: 9.5,                 // 3.6 m primary minus the central obstruction
   seeing: 1.2,                  // arcsec FWHM; aperture radius = 1 FWHM holds ~70% of the light
-  skyDark: 21.0,                // r mag per arcsec², moonless Devasthal sky
   bands: {
-    // photons s⁻¹ m⁻² for AB = 0 through the filter, moonless sky (AB mag/arcsec²), extinction per airmass
-    r: { photonsAB0: 1.21e10, skyDark: 21.0, extinction: 0.12 },   // ~1400 Å r filter
-    J: { photonsAB0: 7.0e9, skyDark: 16.8, extinction: 0.10 },     // ~0.16 µm J; sky ≈ 15.9 Vega, the Moon barely matters
+    // wavelength and width (nm), AB − quoted system, dark sky (mag/arcsec²), extinction per airmass, and
+    // the colour of moonlit sky relative to V (null: moonlight does not matter). UBVRI and JHK are Vega.
+    u: { nm: 355, width: 57, ab: 0, sky: 22.0, ext: 0.48, moon: -2.4 },
+    g: { nm: 477, width: 138, ab: 0, sky: 22.2, ext: 0.20, moon: -0.5 },
+    r: { nm: 623, width: 140, ab: 0, sky: 20.9, ext: 0.09, moon: 0.3 },
+    i: { nm: 762, width: 150, ab: 0, sky: 20.1, ext: 0.08, moon: 0.3 },
+    z: { nm: 905, width: 95, ab: 0, sky: 18.1, ext: 0.05, moon: 0.25 },
+    U: { nm: 365, width: 66, ab: 0.79, sky: 22.0, ext: 0.43, moon: -3.2 },
+    B: { nm: 445, width: 94, ab: -0.09, sky: 22.3, ext: 0.21, moon: -0.67 },
+    V: { nm: 551, width: 88, ab: 0.02, sky: 21.1, ext: 0.12, moon: 0 },
+    R: { nm: 658, width: 138, ab: 0.21, sky: 20.6, ext: 0.07, moon: 0.23 },
+    I: { nm: 806, width: 149, ab: 0.45, sky: 18.8, ext: 0.03, moon: -0.23 },
+    Y: { nm: 1020, width: 100, ab: 0, sky: 17.5, ext: 0.05, moon: null },        // sky assumed
+    J: { nm: 1250, width: 160, ab: 0.91, sky: 16.4, ext: 0.08, moon: null, vega: true },
+    H: { nm: 1635, width: 290, ab: 1.39, sky: 14.0, ext: 0.05, moon: null, vega: true },
+    K: { nm: 2150, width: 320, ab: 1.85, sky: 12.2, ext: 0.07, moon: null, vega: true },
   },
+  // Light-collecting area (m²), read noise (e⁻), pixel (arcsec), seconds per frame, and the throughput
+  // per band (telescope × filter × detector). Filters an instrument lacks are simply absent.
   instruments: {
-    // atmosphere-free throughput per band (optics × filter × detector QE), read noise (e⁻), pixel (arcsec)
-    SPIM: { r: 0.25, readNoise: 6, pixel: 0.2 },                    // 0.1″ pixels, binned 2×2
-    ADFOSC: { r: 0.18, readNoise: 6, pixel: 0.25 },
-    // TANSPEC imaging camera (H1RG): effective values fitted to the measured limits in
-    // Sharma et al. 2022 (PASP 134, 085002), Table 6 and §8.2.3: S/N 10 at r′ 22.5 in 1 h and
-    // 20.5 in 10 min, S/N 3 at r′ 23.7 in 2 h; S/N 10 at J 20.5 (Vega, 21.4 AB) in 1 h and
-    // 19.7 in 10 min; 1″ seeing, elevation ~50°. The fit lands within ~0.4 mag of each.
-    TANSPEC: { r: 0.006, J: 0.10, readNoise: 15, pixel: 0.245 },
+    SPIM: { area: 9.5, readNoise: 6, pixel: 0.2, frame: 300,                     // 0.1″ pixels, binned 2×2
+      eta: { u: 0.04, g: 0.15, r: 0.25, i: 0.25, z: 0.10, U: 0.04, B: 0.15, V: 0.15, R: 0.25, I: 0.25 }, assumed: "uizUVI" },
+    ADFOSC: { area: 9.5, readNoise: 6, pixel: 0.2, frame: 300,
+      eta: { u: 0.04, g: 0.15, r: 0.18, i: 0.25, z: 0.12 }, assumed: "ugz" },
+    TANSPEC: { area: 9.5, readNoise: 15, pixel: 0.245, frame: Infinity,          // read non-destructively
+      eta: { r: 0.0085, i: 0.015, Y: 0.06, J: 0.075, H: 0.11, K: 0.15 }, assumed: "Y", names: { r: "r′", i: "i′", K: "Ks" } },
+    TIRCAM2: { area: 9.5, readNoise: 30, pixel: 0.169, frame: 50,
+      eta: { J: 0.07, H: 0.13, K: 0.19 }, assumed: "" },
+    DFOT: { area: 1.17, readNoise: 7, pixel: 0.54, frame: 300, seeing: 1.6,
+      eta: { u: 0.04, g: 0.18, r: 0.25, i: 0.22, z: 0.08, U: 0.04, B: 0.15, V: 0.2, R: 0.25, I: 0.22 }, assumed: "ugrizUBVI" },
   },
 };
-/* Afterglow colour for J: F_ν ∝ ν^−0.75 between r (0.62 µm) and J (1.25 µm) gives
-   r − J ≈ 0.57 (AB), without dust in the host. */
-const AFTERGLOW_R_MINUS_J = 0.57;
+const DFOT_FOV = 18;            // arcmin, 2K×2K camera
+/* Colour of a normal afterglow, F_ν ∝ ν^−0.75 without dust: r − J ≈ 0.57 in AB, so 1.48 with J in Vega. */
+const AFTERGLOW_R_MINUS_J = 0.57 + DOT_PHOT.bands.J.ab;
 
-/* Sky brightness in r with the Moon, from the Krisciunas & Schaefer (1991, PASP 103, 1033)
-   moonlight model: Moon phase, Moon and target altitudes and their separation give the
-   brightening in V. Scattered moonlight is bluer than the dark sky, so r brightens by about
-   0.65 of the V change (measured night-sky tables give 0.55–0.7 for R).
-   { fraction, sep, moonAlt, targetAlt } in degrees; returns r mag/arcsec². */
-const SKY_MOON = { kV: 0.2, darkV: 21.5, rOverV: 0.65 };
-function skyBrightness({ fraction, sep, moonAlt, targetAlt }) {
-  if (!(moonAlt > 0) || !(fraction > 0)) return DOT_PHOT.skyDark;
-  const { kV, darkV, rOverV } = SKY_MOON;
+/* The DOT filter a reported band is quoted in: its own where a DOT or DFOT camera has it. Broad
+   and unfiltered bands have no such filter and stand for the nearest one. */
+const NEAREST_FILTER = { "r-like": "r", clear: "r", VT_R: "r", L: "r", o: "r", c: "r", w: "r", G: "r", CR: "r", VT_B: "g", y: "Y", v: "V", "?": "r" };
+function dotFilter(band) {
+  const filter = NEAREST_FILTER[band] || (DOT_PHOT.bands[band] ? band : "r");
+  return { filter, stand: filter !== band && band !== "r-like" && !(band === "y" || band === "v") };
+}
+const SAME_FILTER = { R: "r", I: "i", r: "R", i: "I" };     // Bessel and SDSS versions of one filter
+
+/* The filter an instrument would use for a magnitude quoted in band, and what to add to that
+   magnitude (R and r differ only in zero point). Null when it has no such filter. */
+function instrumentFilter(instrument, band) {
+  const inst = DOT_PHOT.instruments[instrument];
+  const filter = inst.eta[band] ? band : inst.eta[SAME_FILTER[band]] ? SAME_FILTER[band] : null;
+  if (!filter) return null;
+  const { bands } = DOT_PHOT;
+  return { filter, name: inst.names?.[filter] || filter, add: bands[band].ab - bands[filter].ab, assumed: inst.assumed.includes(filter) };
+}
+
+/* Sky brightness in a band with the Moon, from the Krisciunas & Schaefer (1991, PASP 103, 1033)
+   moonlight model: Moon phase, Moon and target altitudes and their separation give the scattered
+   moonlight in V; its colour (bluer than the dark sky, from the CTIO lunar-age table of Walker
+   1987) carries it to the other bands.
+   { fraction, sep, moonAlt, targetAlt } in degrees; returns mag/arcsec² in the band's system. */
+const SKY_MOON = { kV: 0.2 };
+function skyBrightness({ fraction, sep, moonAlt, targetAlt } = {}, band = "r") {
+  const filt = DOT_PHOT.bands[band];
+  if (filt.moon === null || !(moonAlt > 0) || !(fraction > 0)) return filt.sky;
+  const { kV } = SKY_MOON;
   const alpha = Math.acos(Math.min(1, Math.max(-1, 2 * fraction - 1))) / DEG;        // phase angle, 0 = full
   const moonI = 10 ** (-0.4 * (3.84 + 0.026 * alpha + 4e-9 * alpha ** 4));
   const rho = Math.max(sep || 90, 1);
   const scatter = 10 ** 5.36 * (1.06 + Math.cos(rho * DEG) ** 2) + 10 ** (6.15 - rho / 40);
   const X = (alt) => 1 / Math.sqrt(1 - 0.96 * Math.sin((90 - Math.max(alt, 5)) * DEG) ** 2);
   const moonB = scatter * moonI * 10 ** (-0.4 * kV * X(moonAlt)) * (1 - 10 ** (-0.4 * kV * X(targetAlt)));  // nanolamberts
-  const darkB = 34.08 * Math.exp(20.7233 - 0.92104 * darkV);
-  const dV = 2.5 * Math.log10((moonB + darkB) / darkB);
-  return DOT_PHOT.skyDark - rOverV * dV;
+  const moonV = (20.7233 - Math.log(moonB / 34.08)) / 0.92104;                       // V mag/arcsec² of the moonlight alone
+  return -2.5 * Math.log10(10 ** (-0.4 * filt.sky) + 10 ** (-0.4 * (moonV + filt.moon)));
 }
 
-/* Seconds for a point source of magnitude mag to reach S/N = snr. */
+/* Seconds for a point source of magnitude mag (in the filter's system) to reach S/N = snr. */
 function exposureSeconds(mag, { instrument = "SPIM", band = "r", snr = 10, sky, airmass = 1.2 } = {}) {
   const P = DOT_PHOT, inst = P.instruments[instrument], filt = P.bands[band];
-  const zero = filt.photonsAB0 * P.area_m2 * (inst[band] || 0.2);   // e⁻/s at mag 0
-  const aperture = Math.PI * P.seeing ** 2;                     // arcsec²
-  const S = 0.7 * zero * 10 ** (-0.4 * (mag + filt.extinction * airmass));
-  const B = zero * aperture * 10 ** (-0.4 * (sky ?? filt.skyDark));
+  const zero = 5.48e10 * (filt.width / filt.nm) * 10 ** (-0.4 * filt.ab) * inst.area * inst.eta[band];   // e⁻/s at mag 0
+  const aperture = Math.PI * (inst.seeing || P.seeing) ** 2;     // arcsec²
   const npix = aperture / inst.pixel ** 2, R2 = npix * inst.readNoise ** 2;
-  // snr² (S t + B t + R²) = S² t²  →  quadratic in t
-  const a = S * S, b = -(snr * snr) * (S + B), c = -(snr * snr) * R2;
+  const S = 0.7 * zero * 10 ** (-0.4 * (mag + filt.ext * airmass));
+  const B = zero * aperture * 10 ** (-0.4 * (sky ?? filt.sky)) + R2 / inst.frame;   // each frame is read once
+  const fixed = inst.frame === Infinity ? R2 : 0;
+  // snr² (S t + B t + fixed) = S² t²  →  quadratic in t
+  const a = S * S, b = -(snr * snr) * (S + B), c = -(snr * snr) * fixed;
   return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
 }
 
 function fmtExposure(seconds) {
   if (!isFinite(seconds)) return "—";
   if (seconds < 60) return `${Math.max(5, Math.round(seconds / 5) * 5)} s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 3570) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  if (seconds > 100 * 3600) return "> 100 h";
   return `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} h`;
 }
 
-/* What DOT can do with a source in this r range [bright, faint], with the r sky and airmass
-   at that time. Times are given for both ends. TANSPEC is also given in J, with J from the
-   typical afterglow colour. */
-function exposureAdvice([bright, faint], sky, airmass) {
-  const imaging = [["SPIM", "r"], ["ADFOSC", "r"], ["TANSPEC", "r"], ["TANSPEC", "J"]].map(([inst, band]) => {
-    const mags = [bright, faint].map((m) => (band === "J" ? m - AFTERGLOW_R_MINUS_J : m));
-    const opts = { instrument: inst, band, sky: band === "r" ? sky : undefined, airmass };
-    const s5 = mags.map((m) => exposureSeconds(m, { ...opts, snr: 5 })), s10 = mags.map((m) => exposureSeconds(m, { ...opts, snr: 10 }));
-    // Green when even the faint end is quick, amber when at least the bright end is reachable.
-    const ok = (i) => s10[i] <= 1800 ? "fit" : s5[i] <= 3600 ? "mosaic" : "large";
-    const cls = ok(1) === "fit" ? "fit" : ok(0) !== "large" || ok(1) === "mosaic" ? "mosaic" : "large";
-    return { inst, band, mags, s5, s10, cls };
-  });
-  const verdict = (mag) => mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
-    : mag <= 21.5 ? { cls: "mosaic", label: "Long exposure", note: "An ADFOSC spectrum needs about 1–2 hours; redshift from strong lines only." }
-      : { cls: "large", label: "Too faint", note: "Too faint for a useful ADFOSC spectrum; image it instead." };
+/* One camera at one magnitude range [bright, faint] quoted in band: exposure to S/N 5 and 10 at
+   both ends. Green when even the faint end is quick, amber when the bright end is reachable.
+   moon is the skyBrightness() description of the Moon. Null when the camera lacks the filter. */
+function exposureFor(instrument, band, range, { moon, airmass = 1.2 } = {}) {
+  const f = instrumentFilter(instrument, band);
+  if (!f) return null;
+  const mags = range.map((m) => m + f.add), sky = skyBrightness(moon, f.filter);
+  const at = (snr) => mags.map((m) => exposureSeconds(m, { instrument, band: f.filter, snr, sky, airmass }));
+  const s5 = at(5), s10 = at(10);
+  const ok = (i) => s10[i] <= 1800 ? "fit" : s5[i] <= 3600 ? "mosaic" : "large";
+  const cls = ok(1) === "fit" ? "fit" : ok(0) !== "large" || ok(1) === "mosaic" ? "mosaic" : "large";
+  return { inst: instrument, band: f.name, filter: f.filter, vega: !!DOT_PHOT.bands[f.filter].vega, mags, s5, s10, cls, sky, assumed: f.assumed };
+}
+
+/* Exposures for a source expected at range in band, for every DOT camera with that filter. A red
+   fade also gets J with TANSPEC (nir: the J range, measured or from the usual colour), and the
+   spectrograph that covers the band gets a verdict. */
+function exposureAdvice(range, band, { moon, airmass, nir } = {}) {
+  const imaging = ["SPIM", "ADFOSC", "TANSPEC", "TIRCAM2"].map((inst) => exposureFor(inst, band, range, { moon, airmass })).filter(Boolean);
+  if (nir) imaging.push({ ...exposureFor("TANSPEC", "J", nir.range, { moon, airmass }), from: nir.from });
+  return { imaging, spec: spectrumVerdict(range, band) };
+}
+
+/* Can a spectrum be had? ADFOSC for a red optical magnitude; the TANSPEC prism (R ~ 100–350) for an
+   infrared one, from its S/N 10 limits in 1 h (Sharma et al. 2022, Table 6). Null for other bands. */
+const PRISM_LIMIT = { J: 19.0, H: 17.3, K: 17.0 };
+function spectrumVerdict([bright, faint], band) {
+  const optical = band === "r" || band === "R", limit = PRISM_LIMIT[band];
+  if (!optical && !limit) return null;
+  const inst = optical ? "ADFOSC" : "TANSPEC";
+  const verdict = optical
+    ? (mag) => mag <= 20 ? { cls: "fit", label: "Feasible", note: "A low-resolution ADFOSC spectrum with S/N ≈ 10 in well under an hour." }
+      : mag <= 21.5 ? { cls: "mosaic", label: "Long exposure", note: "An ADFOSC spectrum needs about 1–2 hours; redshift from strong lines only." }
+        : { cls: "large", label: "Too faint", note: "Too faint for a useful ADFOSC spectrum; image it instead." }
+    : (mag) => mag <= limit ? { cls: "fit", label: "Feasible", note: `A TANSPEC prism spectrum (0.55–2.5 µm) reaches S/N 10 at ${band} ${limit.toFixed(1)} in 1 h.` }
+      : mag <= limit + 0.4 ? { cls: "mosaic", label: "Long exposure", note: `Just beyond the prism limit (${band} ${limit.toFixed(1)} at S/N 10 in 1 h): about 2 hours.` }
+        : { cls: "large", label: "Too faint", note: `The prism reaches ${band} ${limit.toFixed(1)} at S/N 10 in 1 h; image it instead.` };
   const vb = verdict(bright), vf = verdict(faint);
-  const spec = vb.label === vf.label ? vb
-    : { cls: "mosaic", label: `${vb.label} at ${bright.toFixed(1)} · ${vf.label.toLowerCase()} at ${faint.toFixed(1)}`, note: vb.note };
-  return { imaging, spec };
+  return { inst, ...(vb.label === vf.label ? vb
+    : { cls: "mosaic", label: `${vb.label} at ${bright.toFixed(1)} · ${vf.label.toLowerCase()} at ${faint.toFixed(1)}`, note: vb.note }) };
+}
+
+/* J (Vega) expected for a source with an r fade, from the best colour there is: its own r − J
+   when a Circular gives J more than 15 min after the trigger; for a possible high-redshift burst,
+   whose r light may be absorbed, the reddest optical band measured (z, VT_R or i); else the
+   colour of a normal afterglow. */
+const RED_ANCHORS = { z: 905, VT_R: 800, i: 762, I: 806 };      // nm
+function nirFromRed(fit, range, highZ = false) {
+  if (bandRank(fit.band) > 1 && fit.band !== "r-like") return null;
+  const seen = fit.rows.filter((p) => !p.upper && p.t >= EARLY_SECONDS).sort((a, b) => b.t - a.t);
+  const j = seen.find((p) => p.band === "J");
+  const anchor = !j && highZ ? ["z", "VT_R", "i", "I"].map((band) => seen.find((p) => p.band === band)).find(Boolean) : null;
+  let offset = AFTERGLOW_R_MINUS_J, from = "typical colour";
+  if (j) { offset = fit.at(j.t) - j.mag; from = `measured r − J = ${offset.toFixed(1)}`; }
+  else if (anchor) {
+    const ab = anchor.mag + (DOT_PHOT.bands[anchor.band]?.ab || 0);
+    offset = fit.at(anchor.t) - (ab - 1.875 * Math.log10(1250 / RED_ANCHORS[anchor.band]) - DOT_PHOT.bands.J.ab);
+    from = `from its ${anchor.band} magnitude`;
+  }
+  return { range: range.map((m) => m - offset), from, typical: !j && !anchor, anchor: anchor?.band };
 }
 
 /* "18 min – 6.3 h" for the bright and faint ends, one value when they round the same. */
 function fmtExposureRange([a, b]) {
   const fa = fmtExposure(a), fb = fmtExposure(b);
   return fa === fb ? fa : `${fa} – ${fb}`;
+}
+
+/* "5–20 min" or "40 min–3.2 h": the same range in little room. */
+function fmtExposureSpan([a, b]) {
+  const [fa, fb] = [fmtExposure(a), fmtExposure(b)];
+  if (fa === fb) return fa;
+  const [na, ua] = fa.split(" "), [, ub] = fb.split(" ");
+  return ua === ub ? `${na}–${fb}` : `${fa}–${fb}`;
+}
+
+/* The Moon and a target at one moment, as skyBrightness() wants it. */
+function moonAndTarget(ra, dec, t) {
+  const when = new Date(t), moon = moonPosition(when);
+  return { fraction: moonIllumination(when).fraction, sep: angularDistance(ra, dec, moon.ra, moon.dec), moonAlt: moonAltitude(when), targetAlt: altitudeJ2000(ra, dec, when) };
 }
 
 /* Airmass from altitude (Kasten & Young 1989). */

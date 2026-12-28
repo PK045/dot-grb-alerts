@@ -145,9 +145,9 @@ function buildToo() {
     const fit = cp ? fitDecay(record.photometry) : null;
     if (fit) {
       const mid = (s0 + s1) / 2, [bright, faint] = fit.range((mid - Date.parse(record.trigger_time)) / 1000);
-      const band = fit.band === "r-like" ? "r" : fit.band;
+      const { filter: band } = dotFilter(fit.band);
       const span = faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
-      timing += ` The afterglow is expected at about ${band} ≈ ${span} mag then, from its fading in the GCN Circulars, so an early start is important.`;
+      timing += ` The afterglow is expected at about ${band} ≈ ${span} mag${isVegaBand(band) ? " (Vega)" : ""} then, from its fading in the GCN Circulars, so an early start is important.`;
     }
     info.innerHTML = `Night of ${esc(nightDMY)} · window <strong>${esc(fmt12(w0))}–${esc(fmt12(w1))} IST</strong> (${Math.round(dur * 10) / 10} h, altitude ≥ ${minAlt}°) · highest ${peakAlt}° at ${esc(at)} · preferred slot ${esc(fmt12(s0))}–${esc(fmt12(s1))} · Moon ${Math.round(plan.moon.fraction * 100)}% lit`;
   }

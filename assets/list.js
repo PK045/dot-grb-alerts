@@ -1,7 +1,7 @@
 /* Trigger list, live sky panel, upcoming windows and sky map. */
 "use strict";
 
-const state = { events: [], aliasesById: {}, minAlt: 20, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
+const state = { events: [], aliasesById: {}, minAlt: 20, minAltDfot: 30, query: "", status: "all", mission: "", sort: "trigger_time", dir: -1 };
 const OBSERVABLE = new Set(["now", "later", "upcoming", "next"]);
 const isObservable = (e) => OBSERVABLE.has(e.status) && !e.nature;   // not a trigger the Circulars call no GRB
 const STATUS_ORDER = { now: 0, later: 1, upcoming: 2, next: 3, none: 4, below: 5, pending: 6 };
@@ -204,7 +204,8 @@ function renderUpcoming(events) {
 }
 
 /* ---------------- tonight's plan ---------------- */
-const plan = { rows: [], skipped: [], night: null, forecast: undefined };
+const plan = { rows: [], skipped: [], night: null, forecast: undefined, site: "DOT" };   // site: "DOT" or "DFOT"
+const planLimit = () => (plan.site === "DFOT" ? state.minAltDfot : state.minAlt);
 cloudForecast().then((fc) => { plan.forecast = fc; if (state.events.length) renderPlan(); });
 
 function planNight() {
@@ -224,13 +225,15 @@ function computePlan() {
     if (now - Date.parse(e.trigger_time) > ageDays * 86400000) continue;
     if (e.nature) { skipped.push({ e, why: "not a GRB" }); continue; }   // stellar flare etc., as in the Telegram plan
     if (!large && (e.radius_arcsec || 0) > 3600) { skipped.push({ e, why: "error circle over 1°" }); continue; }
-    const track = darkTrack(e.ra, e.dec, night.start, night.end, state.minAlt);
+    const track = darkTrack(e.ra, e.dec, night.start, night.end, planLimit());
     if (!track.windows.length) {
       skipped.push({ e, why: track.best && track.best.alt > 0 ? `peaks at ${track.best.alt.toFixed(0)}° while dark` : "below the horizon while dark" });
       continue;
     }
     const cloud = plan.forecast ? cloudOver(plan.forecast, track.windows[0][0], track.windows[track.windows.length - 1][1]) : null;
-    rows.push({ e, track, verdict: bestImagingVerdict(e.radius_arcsec), cloud, mag: planBrightness(e, track) });
+    const verdict = plan.site === "DFOT" ? { inst: { name: "DFOT" }, t: triageInstrument({ fov: DFOT_FOV }, e.radius_arcsec) } : bestImagingVerdict(e.radius_arcsec);
+    const mag = planBrightness(e, track);
+    rows.push({ e, track, verdict, cloud, mag, exposure: mag.range ? planExposure(e, mag) : null });
   }
   rows.sort((a, b) => a.track.windows[0][0] - b.track.windows[0][0] || b.track.minutes - a.track.minutes);
   Object.assign(plan, { rows, skipped, night });
@@ -238,25 +241,26 @@ function computePlan() {
 
 /* Brightness for the plan: the magnitude expected at the best time still left tonight, from the
    fade in the Circulars (same fit as the trigger page), else the deepest limit reported.
-   text is the short value, sub the line under it, tip the full explanation. */
+   text is the short value, sub the line under it (undetected sources), tip the full explanation. */
 function planBrightness(e, track) {
   const trigger = Date.parse(e.trigger_time), rows = e.photometry || [];
   const fit = e.counterpart ? fitDecay(rows) : null;
   const t = fit ? brightnessTime(track, trigger) : null;
   if (t) {
-    const range = fit.range((t - trigger) / 1000), band = fit.band === "r-like" ? "r" : fit.band;
-    const basis = fit.assumed ? `one ${band} detection, assuming the usual fade F ∝ t⁻¹` : `fade α = ${fit.alpha.toFixed(2)} from ${fit.n} ${fit.band} points`;
+    const range = fit.range((t - trigger) / 1000), { filter: band, stand } = dotFilter(fit.band);
+    const basis = fit.assumed ? `one ${fit.band} detection, assuming the usual fade F ∝ t⁻¹` : `fade α = ${fit.alpha.toFixed(2)} from ${fit.n} ${fit.band} points`;
     const notes = [];
-    let sub = fit.assumed ? `1 ${band} point, usual fade` : `α ${fit.alpha.toFixed(1)} · ${fit.n} ${fit.band} points`;
-    if (fit.band !== "r-like" && bandRank(fit.band) === 2) notes.push(`No red-band fade to fit, so this is for ${band}, not r`);
+    let warn = "";
+    if (stand) notes.push(`${fit.band === "?" ? "No band given, taken as" : `${fit.band} stands for`} ${band}`);
+    if (bandRank(band) === 2) notes.push(`No red-band fade to fit, so this is for ${band}, not r`);
     if (e.redshift && parseFloat(e.redshift.z) < SN_REDSHIFT && t - trigger > 3 * 86400000) {
       notes.push(`z = ${e.redshift.z}: a supernova may be brighter than this`);
-      sub = "A supernova may be brighter";
+      warn = "A supernova may be brighter";
     }
-    if (fit.fasterFade) { notes.push("A later upper limit is fainter than this fade allows, so expect the faint end or fainter"); sub = "Fading faster than the fit"; }
+    if (fit.fasterFade) { notes.push("A later upper limit is fainter than this fade allows, so expect the faint end or fainter"); warn = "Fading faster than the fit"; }
     if (range[1] - range[0] >= 0.05) notes.push(`Bright end: the same fade goes on; faint end: it steepened to α = ${STEEP_ALPHA} after the last measurement`);
-    return { range, band, t, basis, text: `${band} ${fmtMagRange(range)}`, sub,
-      tip: [`Expected at ${fmtIST(new Date(t), "time")} IST: ${band} ${fmtMagRange(range)} mag (${basis})`, ...notes].join(". ") + "." };
+    return { range, band, t, fit, basis, text: `${band} ${fmtMagRange(range)}`, warn,
+      tip: [`Expected at ${fmtIST(new Date(t), "time")} IST: ${band} ${fmtMagRange(range)} mag${isVegaBand(band) ? " (Vega)" : ""} (${basis})`, ...notes].join(". ") + "." };
   }
   const limits = rows.filter((p) => p[3] && p[0] > 0);
   const red = limits.filter((p) => bandRank(p[2]) < 2);
@@ -266,6 +270,25 @@ function planBrightness(e, track) {
   const limit = `${deep[2] === "?" ? "" : `${deep[2]} `}> ${deep[1].toFixed(1)}`, when = `T+${fmtDuration(deep[0] * 1000)}`;
   return { range: null, text: "Not detected", sub: `${limit} at ${when}`, basis: `not detected; deepest limit ${limit} at ${when}`,
     tip: `No optical or infrared detection in the Circulars. Deepest ${red.length ? "red-band " : ""}limit: ${limit} at ${when}.` };
+}
+
+/* Exposure for the plan: the camera that suits the band and the error circle, at the expected
+   magnitude, for S/N 10. tip lists every camera with that filter. */
+function planExposure(e, mag) {
+  const moon = moonAndTarget(e.ra, e.dec, mag.t), opts = { moon, airmass: airmassAt(Math.max(moon.targetAlt, planLimit())) };
+  const nir = isVegaBand(mag.band) || mag.band === "Y";
+  if (plan.site === "DFOT") {
+    const x = exposureFor("DFOT", mag.band, mag.range, opts);
+    if (!x) return { cls: "none", text: "No infrared camera", tip: "DFOT has no infrared camera; the only measured fade is in " + mag.band + "." };
+    return { ...x, text: x.cls === "large" ? "Too faint" : fmtExposureSpan(x.s10), tip: `DFOT ${x.band}, S/N 10: ${fmtExposureRange(x.s10)}; S/N 5: ${fmtExposureRange(x.s5)}.` };
+  }
+  const cams = nir ? ["TANSPEC", "TIRCAM2"] : ["SPIM", "ADFOSC"];
+  const fits = (name) => { const t = triageInstrument(DOT_INSTRUMENTS.find((i) => i.name === name), e.radius_arcsec); return t.cls === "fit" || t.cls === "unknown"; };
+  const x = [...cams].sort((a, b) => fits(b) - fits(a)).map((name) => exposureFor(name, mag.band, mag.range, opts)).find(Boolean);
+  const all = exposureAdvice(mag.range, mag.band, { ...opts, nir: nirFromRed(mag.fit, mag.range, !!e.high_z) });
+  const j = e.high_z ? all.imaging.find((i) => i.from) : null;      // worth its own line when z may be high
+  return { ...x, also: j ? { cls: j.cls, text: j.cls === "large" ? "TANSPEC J · too faint" : `TANSPEC J ${fmtExposureSpan(j.s10)}` } : null, text: x.cls === "large" ? `${x.inst} · too faint` : `${x.inst} ${fmtExposureSpan(x.s10)}`,
+    tip: `On-source time for S/N 10: ${all.imaging.map((i) => `${i.inst} ${i.band} ${fmtExposureRange(i.s10)}${i.from ? ` (J ${fmtMagRange(i.mags)} Vega, ${i.from})` : ""}`).join("; ")}.${all.spec ? ` ${all.spec.inst} spectrum: ${all.spec.label.toLowerCase()}.` : ""}` };
 }
 
 function planState(track, now = Date.now()) {
@@ -281,25 +304,27 @@ function renderPlan() {
   computePlan();
   const { rows, skipped, night } = plan;
   const span = `${fmtIST(new Date(night.start), "time")}–${fmtIST(new Date(night.end), "time")} IST`;
+  const limit = planLimit(), site = plan.site;
+  for (const b of document.getElementById("plan-site").children) b.setAttribute("aria-pressed", String(b.dataset.site === site));
   document.getElementById("plan-night").textContent = `Night of ${fmtIST(new Date(night.start), "date")} · dark ${span}`;
   document.getElementById("plan-print-title").textContent =
-    `DOT GRB plan · night of ${fmtIST(new Date(night.start), "date")} · dark ${span} · DOT limit ${state.minAlt}° · printed ${fmtIST(new Date())} IST`;
+    `${site} GRB plan · night of ${fmtIST(new Date(night.start), "date")} · dark ${span} · ${site} limit ${limit}° · printed ${fmtIST(new Date())} IST`;
   const airmass = (alt) => (1 / Math.sin(alt * DEG)).toFixed(2);
   const table = document.getElementById("plan-table");
   if (!rows.length) {
-    table.innerHTML = `<tbody><tr><td><div class="empty">No trigger from the last ${document.getElementById("plan-age").value} days rises above ${state.minAlt}° during tonight's dark time${document.getElementById("plan-age").value !== "30" ? " · try a longer span" : ""}.</div></td></tr></tbody>`;
+    table.innerHTML = `<tbody><tr><td><div class="empty">No trigger from the last ${document.getElementById("plan-age").value} days rises above ${limit}° during tonight's dark time${document.getElementById("plan-age").value !== "30" ? " · try a longer span" : ""}.</div></td></tr></tbody>`;
   } else {
-    table.innerHTML = `<thead><tr><th>#</th><th>Target</th><th>Error · DOT imaging</th><th>Window (IST)</th><th>Best</th><th>Expected mag</th><th>Moon</th><th>Clouds</th><th>Tonight</th></tr></thead><tbody>` +
-      rows.map(({ e, track, verdict, cloud, mag }, i) => {
+    table.innerHTML = `<thead><tr><th>#</th><th>Target</th><th>Error · ${site} imaging</th><th>Window (IST)</th><th>Best</th><th title="Magnitude at the best time left tonight, and the on-source time to S/N 10">Expected mag</th><th>Moon</th><th>Clouds</th><th>Tonight</th></tr></thead><tbody>` +
+      rows.map(({ e, track, verdict, cloud, mag, exposure }, i) => {
         const st = planState(track);
         const windows = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
         return `<tr data-id="${esc(e.id)}" tabindex="0">
           <td class="num muted">${i + 1}</td>
-          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` <span class="tag kind-${esc(e.counterpart.kind)}" title="${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")} from GCN ${esc(String(e.counterpart.circular))}">${esc(CP_TAG[e.counterpart.kind] || "Counterpart")}</span>` : ""}${zTag(e)}</div></td>
+          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` <span class="tag kind-${esc(e.counterpart.kind)}" title="${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")} from GCN ${esc(String(e.counterpart.circular))}">${esc(CP_TAG[e.counterpart.kind] || "Counterpart")}</span>` : ""}${zTag(e)}${highZTag(e)}</div></td>
           <td><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub"><span class="verdict-chip ${verdict.t.cls}">${esc(verdict.t.cls === "large" ? "Too large to tile" : `${verdict.inst.name} · ${verdict.t.label.toLowerCase()}`)}</span></div></td>
           <td class="num"><strong>${windows}</strong><div class="ev-sub">${fmtDuration(track.minutes * 60000)} up</div></td>
           <td class="num">${fmtIST(new Date(track.best.t), "time")}<div class="ev-sub">${track.best.alt.toFixed(0)}° · airmass ${airmass(track.best.alt)}</div></td>
-          <td class="num plan-mag${mag.range ? "" : " none"}" title="${esc(mag.tip)}"><strong>${esc(mag.text)}</strong><div class="ev-sub">${esc(mag.sub)}</div></td>
+          <td class="num plan-mag${mag.range ? "" : " none"}" title="${esc(`${mag.tip}${exposure ? ` ${exposure.tip}` : ""}`)}"><strong>${esc(mag.text)}</strong><div class="ev-sub">${exposure ? `<span class="verdict-chip ${exposure.cls}">${esc(exposure.text)}</span>${exposure.also ? `<br><span class="verdict-chip ${exposure.also.cls}">${esc(exposure.also.text)}</span>` : ""}${mag.warn ? `<div class="plan-warn">${esc(mag.warn)}</div>` : ""}` : esc(mag.sub)}</div></td>
           <td class="num">${track.moonSep.toFixed(0)}°<div class="ev-sub">${track.moonUp ? "Moon up" : "Moon down"}</div></td>
           <td>${cloud ? cloudChip(cloud) : `<span class="muted">${plan.forecast === undefined ? "…" : "—"}</span>`}</td>
           <td><span class="badge ${st.cls}">${esc(st.text)}</span></td>
@@ -310,35 +335,45 @@ function renderPlan() {
   const large = skipped.filter(({ why }) => why.startsWith("error circle")).length;
   const other = skipped.filter(({ e }) => e.nature).length;
   const low = skipped.length - large - other;
-  const skippedText = [large ? `${large} with error circles over 1° (tick the box to include them)` : "", low ? `${low} never above ${state.minAlt}° while dark` : "", other ? `${other} that Circulars say ${other === 1 ? "is" : "are"} not GRBs` : ""].filter(Boolean).join(", ");
+  const skippedText = [large ? `${large} with error circles over 1° (tick the box to include them)` : "", low ? `${low} never above ${limit}° while dark` : "", other ? `${other} that Circulars say ${other === 1 ? "is" : "are"} not GRBs` : ""].filter(Boolean).join(", ");
   document.getElementById("plan-foot").innerHTML =
-    `${rows.length} trigger${rows.length === 1 ? "" : "s"} from the last ${ageDays} days ${rows.length === 1 ? "is" : "are"} above ${state.minAlt}° in dark time, listed in order of rising.${skippedText ? ` Not listed: ${skippedText}.` : ""} Computed in your browser for the current best positions. Expected magnitudes are for the best time still left tonight and extrapolate the fade in the GCN Circulars; the second number is for a faster fade after a jet break.`;
+    `${rows.length} trigger${rows.length === 1 ? "" : "s"} from the last ${ageDays} days ${rows.length === 1 ? "is" : "are"} above ${limit}° in dark time, listed in order of rising.${skippedText ? ` Not listed: ${skippedText}.` : ""} Computed in your browser for the current best positions. Expected magnitudes are for the best time still left tonight and extrapolate the fade in the GCN Circulars; the second number is for a faster fade after a jet break. Exposure times are on-source estimates for S/N 10 over that range, in the band the fade was measured in; hover for every camera.${site === "DFOT" ? " The DFOT camera covers 18′ × 18′ and has no infrared filters." : ""}`;
 }
 
 function planCSV() {
   const cols = ["rank", "name", "trigger_id", "mission", "trigger_utc", "ra_deg", "dec_deg", "ra_hms", "dec_dms", "error_arcmin",
     "windows_ist", "minutes_above_limit", "best_time_ist", "best_alt_deg", "best_airmass", "moon_sep_deg", "cloud_forecast_pct", "dot_imaging", "page",
-    "expected_mag_bright", "expected_mag_faint", "expected_band", "expected_time_ist", "expected_basis"];
+    "expected_mag_bright", "expected_mag_faint", "expected_band", "expected_time_ist", "expected_basis",
+    "telescope", "exposure_camera", "exposure_filter", "exposure_sn10_min_bright", "exposure_sn10_min_faint", "high_z_hint"];
   const quote = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const base = location.href.replace(/[?#].*$/, "").replace(/index\.html$/, "");
   const lines = [cols.join(",")];
-  plan.rows.forEach(({ e, track, verdict, cloud, mag }, i) => {
+  plan.rows.forEach(({ e, track, verdict, cloud, mag, exposure }, i) => {
     lines.push([i + 1, e.event_name || e.name, e.trigger_id, e.instrument, e.trigger_time, e.ra.toFixed(5), e.dec.toFixed(5), fmtRA(e.ra), fmtDec(e.dec),
       e.radius_arcsec ? (e.radius_arcsec / 60).toFixed(2) : "",
       track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}-${fmtIST(new Date(b), "time")}`).join(" "),
       Math.round(track.minutes), fmtIST(new Date(track.best.t), "time"), track.best.alt.toFixed(1), (1 / Math.sin(track.best.alt * DEG)).toFixed(2),
       track.moonSep.toFixed(0), cloud ? Math.round(cloud.total) : "", `${verdict.inst.name}: ${verdict.t.label}`, `${base}event.html?id=${encodeURIComponent(e.id)}`,
-      ...(mag.range ? [mag.range[0].toFixed(2), mag.range[1].toFixed(2), mag.band, fmtIST(new Date(mag.t), "time")] : ["", "", "", ""]), mag.basis].map(quote).join(","));
+      ...(mag.range ? [mag.range[0].toFixed(2), mag.range[1].toFixed(2), mag.band, fmtIST(new Date(mag.t), "time")] : ["", "", "", ""]), mag.basis,
+      plan.site, ...(exposure?.s10 ? [exposure.inst, exposure.band, ...exposure.s10.map((s) => (s / 60).toFixed(1))] : ["", "", "", ""]), e.high_z || ""].map(quote).join(","));
   });
   const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `dot-grb-plan-${istDateString(plan.night.start)}.csv`;
+  link.download = `${plan.site.toLowerCase()}-grb-plan-${istDateString(plan.night.start)}.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function bindPlan() {
+  plan.site = urlParams().get("site") === "dfot" ? "DFOT" : "DOT";
+  document.getElementById("plan-site").addEventListener("click", (ev) => {
+    const button = ev.target.closest("button");
+    if (!button) return;
+    plan.site = button.dataset.site;
+    setUrlParams({ site: plan.site === "DFOT" ? "dfot" : "" });
+    renderPlan();
+  });
   document.getElementById("plan-age").addEventListener("change", renderPlan);
   document.getElementById("plan-large").addEventListener("change", renderPlan);
   document.getElementById("plan-csv").addEventListener("click", planCSV);
@@ -464,7 +499,7 @@ function renderTable() {
       const sub = e.event_name ? esc(e.name) : `Trigger ${esc(e.trigger_id)}`;
       const fresh = freshness(e);
       return `<tr data-id="${esc(e.id)}" tabindex="0"${fresh ? ` class="fresh-${fresh}"` : ""}>
-        <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}${zTag(e)}</div></td>
+        <td><div class="ev-name">${esc(e.event_name || e.name)}${fresh ? ` <span class="fresh-tag" title="Since your last visit">${fresh === "new" ? "New" : "Updated"}</span>` : ""}</div><div class="ev-sub">${sub}${zTag(e)}${highZTag(e)}</div></td>
         <td>${statusBadge(e.status, e.windows, e.nature)}${e.nature ? "" : liveText}</td>
         <td class="num"><span class="nowrap">${fmtIST(e.trigger_time)}</span><div class="ev-sub">${fmtAgo(e.trigger_time, now)}</div></td>
         <td class="col-inst">${missionBadge(e.instrument)}<div class="ev-sub">${esc((e.instrument || "").split("/").pop().trim())}${(e.detections || []).length > 1 ? ` · +${e.detections.length - 1} more` : ""}</div></td>
@@ -569,6 +604,9 @@ function zTag(e) {
   const z = e.redshift;
   return z ? ` <span class="tag kind z" title="${esc(`${z.kind === "galaxy" ? "Redshift of a catalogued galaxy nearby" : z.kind === "photometric" ? "Photometric redshift" : "Redshift"} from GCN ${z.circular}${z.tentative ? ", tentative" : ""}`)}">z = ${esc(z.z)}${z.tentative ? "?" : ""}</span>` : "";
 }
+function highZTag(e) {
+  return e.high_z ? ` <span class="tag kind highz" title="${esc(`Possible high redshift, or dust: ${e.high_z}. TANSPEC in J, H or Ks is the safer choice`)}">High z?</span>` : "";
+}
 const CP_TAG = { optical: "Optical", xray: "X-ray", radio: "Radio" };   // the plan table has little room
 const CP_SHORT = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
 
@@ -611,6 +649,7 @@ async function main() {
   }
   const minAlt = data.min_alt || 20;
   state.minAlt = minAlt;
+  state.minAltDfot = data.min_alt_dfot || 30;
   for (const node of document.querySelectorAll("#min-alt, .min-alt")) node.textContent = minAlt;
   for (const node of document.querySelectorAll(".min-alt-dfot")) node.textContent = data.min_alt_dfot || 30;
   applyData(data);
@@ -624,11 +663,34 @@ async function main() {
   renderTable();
   bindPlan();
   renderPlan();
+  loadAlive();
+  setInterval(loadAlive, 5 * 60000);
   setInterval(() => {
-    renderUpcoming(state.events); renderTable(); renderPlan();
+    renderUpcoming(state.events); renderTable(); renderPlan(); renderAlive();
     if (mapState.followNow && mapState.slider) mapState.slider.set(Date.now());
   }, 60000);
   pollJSON("data/events.json", 60, onLiveData);
+}
+
+/* "Observer last seen": the observer writes data/alive.json at least once an hour while it is
+   connected to GCN, so an old time means the machine or its network is down. */
+const observer = { alive: null };
+async function loadAlive() {
+  try { observer.alive = await fetchJSON("data/alive.json"); } catch { /* an observer that does not write it yet */ }
+  renderAlive();
+}
+function renderAlive() {
+  const node = document.getElementById("observer-state");
+  const { alive } = observer;
+  const published = Date.parse(state.generated || ""), seen = Math.min(Date.now(), Math.max(Date.parse(alive?.seen || "") || 0, published || 0));
+  if (!seen) { node.hidden = true; return; }
+  const hours = (Date.now() - seen) / 3600000, every = (alive?.every || 3600) / 3600;
+  const cls = !alive ? "plain" : hours <= every * 2.5 ? "ok" : hours <= every * 6 ? "late" : "down";
+  const ago = fmtAgo(new Date(seen).toISOString());
+  node.hidden = false;
+  node.className = `observer-state ${cls}`;
+  node.innerHTML = `<i aria-hidden="true"></i><span>${{ plain: "Last update published", ok: "Observer running · last seen", late: "Observer last seen", down: "Observer may be offline · last seen" }[cls]} ${esc(ago)}${cls === "down" ? ". Newer triggers are missing here until it is back" : ""}</span>`;
+  node.title = `${fmtIST(new Date(seen).toISOString())} IST${alive ? `. It reports at least every ${every === 1 ? "hour" : `${every} hours`} while connected to GCN` : ""}`;
 }
 
 function applyData(data) {
