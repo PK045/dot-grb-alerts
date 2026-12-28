@@ -643,11 +643,15 @@ table.events tbody tr:hover { background: var(--inner); }
 .verdict-chip.fit { background: var(--green-bg); color: var(--green); }
 .verdict-chip.mosaic { background: var(--amber-bg); color: var(--amber); }
 .verdict-chip.large, .verdict-chip.wait, .verdict-chip.unknown { background: var(--red-bg); color: var(--red); }
+.plan-table td.num, .plan-table td.num .ev-sub { white-space: nowrap; }
+.plan-mag.none strong { color: var(--muted); font-weight: 600; }
 .plan-foot { font-size: 12.5px; margin: 12px 0 0; }
 .plan-print-title { display: none; }
 
+@page plan { size: A4 landscape; margin: 12mm; }
 @media print {
-  body.print-plan { background: #fff !important; color: #000 !important; }
+  body.print-plan { page: plan; background: #fff !important; color: #000 !important; }
+  body.print-plan .plan-window { overflow: visible; }
   body.print-plan::before, body.print-plan .topbar, body.print-plan footer.site, body.print-plan .live-banner { display: none !important; }
   body.print-plan main > *:not(#plan) { display: none !important; }
   body.print-plan #plan { box-shadow: none !important; border: 0 !important; background: #fff !important; backdrop-filter: none !important; }
@@ -657,6 +661,7 @@ table.events tbody tr:hover { background: var(--inner); }
   body.print-plan #plan * { color: #000 !important; background: transparent !important; -webkit-text-fill-color: #000 !important; }
   body.print-plan .plan-table td, body.print-plan .plan-table th { border-bottom: 1px solid #bbb !important; padding: 6px 8px; }
   body.print-plan .badge::before { display: none; }
+  body.print-plan .plan-table td.num, body.print-plan .plan-table td.num .ev-sub { white-space: normal; }
 }
 
 /* ---------------- live banner ---------------- */
@@ -893,6 +898,8 @@ tr.fresh-updated .fresh-tag { background: var(--inner); color: var(--accent); bo
   .plan-table td { border: 0 !important; padding: 0; }
   .plan-table td:first-child { display: none; }
   .plan-table td:nth-child(2), .plan-table td:last-child { grid-column: 1 / -1; }
+  .plan-mag strong::after { content: " mag"; font-weight: 400; color: var(--muted); }
+  .plan-mag.none strong::after { content: none; }
   .triage { grid-template-columns: 1fr; }
   .wrap { padding: 0 14px; }
   .topbar nav a.hide-sm { display: none; }

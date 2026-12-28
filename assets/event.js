@@ -1139,7 +1139,6 @@ let nights = [];
 let nightsForecast = null;
 let nightsAll = false;          // the user asked for all 14 nights
 const AFTERGLOW_DAYS = 7;       // afterglows rarely stay within DOT's reach for longer
-const SN_REDSHIFT = 0.3;        // below this a supernova may follow, weeks after the burst
 function computeNights() {
   const best = bestPosition();
   nights = [];
@@ -1157,13 +1156,10 @@ function computeNights() {
   }
 }
 
-/* Expected brightness range [bright, faint] at a time, from the fade fitted to the Circular photometry. */
-function expectedMag(fit, ms) {
-  if (!fit) return null;
-  return fit.range((ms - Date.parse(record.trigger_time)) / 1000);
-}
-function fmtMagRange([bright, faint]) {
-  return faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
+/* Expected brightness range [bright, faint] on a night, from the fade fitted to the Circular photometry. */
+function expectedMag(fit, night) {
+  const trigger = Date.parse(record.trigger_time), ms = fit ? brightnessTime(night, trigger) : null;
+  return ms ? fit.range((ms - trigger) / 1000) : null;
 }
 
 function renderNights() {
@@ -1209,7 +1205,7 @@ function renderNights() {
     const hours = n.minutes / 60;
     const moonClose = n.when && n.moonUp && n.moonSep < 30;
     const cls = n.minutes >= 120 && !moonClose ? "good" : n.minutes >= 10 ? "part" : "none";
-    const mag = n.when ? expectedMag(fit, n.when.t) : null;
+    const mag = n.when ? expectedMag(fit, n) : null;
     const cloud = n.windows.length ? cloudOver(nightsForecast, n.windows[0][0], n.windows[n.windows.length - 1][1]) : null;
     const tip = n.minutes
       ? `${n.windows.map(([a, b]) => `${fmtIST(new Date(a).toISOString(), "time")}–${fmtIST(new Date(b).toISOString(), "time")}`).join(", ")} IST · highest ${n.when.alt.toFixed(0)}° at ${fmtIST(new Date(n.when.t).toISOString(), "time")}`

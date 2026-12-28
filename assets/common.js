@@ -731,6 +731,7 @@ const bandRank = (band) => R_BANDS.has(band) ? 0 : RED_BANDS.has(band) ? 1 : 2;
 
 const EARLY_SECONDS = 900;   // first 15 min: rising light or a reverse-shock flash, left out when later points exist
 const STEEP_ALPHA = 2.2;     // decay after a jet break, used for the faint end of the range
+const SN_REDSHIFT = 0.3;     // below this a supernova may follow, weeks after the burst
 
 /* Power-law fade m(t) = a + b·log10(t) from reported detections (photometry rows are
    {t, mag, band, upper} or the compact [t, mag, band, upper] of events.json), the same
@@ -785,6 +786,20 @@ function fitDecay(photometry) {
   fit.fasterFade = rows.some((p) => p.upper && p.t > lastDet && pool(p) && p.mag < fit.at(p.t) - 0.3);
   fit.rows = rows;
   return fit;
+}
+
+function fmtMagRange([bright, faint]) {
+  return faint - bright < 0.05 ? bright.toFixed(1) : `${bright.toFixed(1)}–${faint.toFixed(1)}`;
+}
+
+/* The moment a night's expected brightness is quoted for: the target's best moment, or now
+   once that has passed. After the last window it is the best moment again, or the end of the
+   window when the burst came later than that; null when the burst came after every window. */
+function brightnessTime(track, trigger, now = Date.now()) {
+  if (!track.best || !track.windows.length) return null;
+  const end = track.windows[track.windows.length - 1][1];
+  const t = now <= end ? Math.max(track.best.t, now) : track.best.t > trigger ? track.best.t : end;
+  return t > trigger ? t : null;
 }
 
 /* ---------------- DOT exposure estimate ----------------
