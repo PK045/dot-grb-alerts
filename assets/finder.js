@@ -51,8 +51,53 @@ const SURVEYS = [
   { group: "Wide field", id: "CDS/P/Mellinger/color", label: "Mellinger · whole-sky colour" },
 ];
 const SURVEY_BY_ID = new Map(SURVEYS.map((s) => [s.id, s]));
-const DEFAULT_SURVEYS = ["CDS/P/DESI-Legacy-Surveys/DR10/color", "CDS/P/DESI-Legacy-Surveys/DR11/color", "CDS/P/PanSTARRS/DR1/color-z-zg-g",
+// First choice that covers the target. Pan-STARRS1 leads: its tiles load about four times faster than Legacy's.
+const DEFAULT_SURVEYS = ["CDS/P/PanSTARRS/DR1/color-z-zg-g", "CDS/P/DESI-Legacy-Surveys/DR10/color", "CDS/P/DESI-Legacy-Surveys/DR11/color",
   "CDS/P/DECaPS/DR2/color", "CDS/P/Skymapper/DR4/color", "CDS/P/DSS2/color"];
+
+/* Where CDS keeps each survey's tiles (hips_service_url). Given only a name, Aladin first asks the CDS
+   registry for this, which can take 10 s when the registry is slow. */
+const HIPS_PATHS = {
+  "2MASS/J": "2MASS/J",
+  "2MASS/K": "2MASS/K",
+  "2MASS/color": "2MASS/Color",
+  "DECaPS/DR2/color": "DECaPS/DR2/CDS_P_DECaPS_DR2_color",
+  "DECaPS/DR2/r": "DECaPS/DR2/CDS_P_DECaPS_DR2_r",
+  "DES-DR2/ColorIRG": "DES/DR2/CDS_P_DES-DR2_ColorIRG",
+  "DES-DR2/r": "DES/DR2/CDS_P_DES-DR2_r",
+  "DESI-Legacy-Surveys/DR10/color": "DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_color",
+  "DESI-Legacy-Surveys/DR10/g": "DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_g",
+  "DESI-Legacy-Surveys/DR10/r": "DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_r",
+  "DESI-Legacy-Surveys/DR10/i": "DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_i",
+  "DESI-Legacy-Surveys/DR10/z": "DESI-legacy-surveys/DR10/CDS_P_DESI-Legacy-Surveys_DR10_z",
+  "DESI-Legacy-Surveys/DR11/color": "DESI-legacy-surveys/DR11/CDS_P_DESI-Legacy-Surveys_DR11_color",
+  "DSS2/blue": "DSS/DSS2-blue-XJ-S",
+  "DSS2/color": "DSS/DSSColor",
+  "DSS2/red": "DSS/DSS2Merged",
+  "GALEXGR6_7/NUV": "GALEX/GALEXGR6_7_NUV",
+  "GALEXGR6_7/color": "GALEX/GALEXGR6_7_color",
+  "Mellinger/color": "MellingerRGB",
+  "PanSTARRS/DR1/color-z-zg-g": "Pan-STARRS/DR1/color-z-zg-g",
+  "PanSTARRS/DR1/g": "Pan-STARRS/DR1/g",
+  "PanSTARRS/DR1/r": "Pan-STARRS/DR1/r",
+  "PanSTARRS/DR1/i": "Pan-STARRS/DR1/i",
+  "PanSTARRS/DR1/z": "Pan-STARRS/DR1/z",
+  "RASS": "RASS",
+  "SDSS9/color": "SDSS/DR9/color",
+  "SDSS9/r": "SDSS/DR9/band-r",
+  "Skymapper/DR4/color": "Skymapper/DR4/CDS_P_Skymapper_DR4_color",
+  "Skymapper/DR4/r": "Skymapper/DR4/CDS_P_Skymapper_DR4_r",
+  "VISTA/VVV/DR4/ColorJYZ": "VISTA/VVV_DR4/VISTA-VVV-DR4-ColorJYZ",
+  "ZTF/DR7/color": "ZTF/DR7/CDS_P_ZTF_DR7_color",
+  "ZTF/DR7/r": "ZTF/DR7/CDS_P_ZTF_DR7_r",
+  "allWISE/color": "AllWISE/RGB-W4-W2-W1",
+  "unWISE/W1": "unWISE/W1",
+  "unWISE/color-W2-W1W2-W1": "unWISE/color-W2-W1W2-W1",
+};
+function hipsAddress(id) {
+  const path = HIPS_PATHS[id.replace("CDS/P/", "")];
+  return path ? `https://alasky.cds.unistra.fr/${path}` : id;
+}
 
 const STAMPS = [
   { id: "CDS/P/DESI-Legacy-Surveys/DR10/color", label: "Legacy DR10", band: "g r i z" },
@@ -217,13 +262,17 @@ function loadScript(src) {
   });
 }
 
-async function startAladin() {
-  await loadScript("https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js");
+/* start: {ra, dec, radius} of the first target, so that no other field is downloaded first. */
+async function startAladin(script, start) {
+  await script;
   await A.init;
   const node = document.getElementById("fd-aladin");
   node.innerHTML = "";
+  const survey = S.survey || (start ? guessSurvey(start) : DEFAULT_SURVEYS[0]);
+  const first = baseLayerId(SURVEY_BY_ID.get(survey));
+  if (S.look !== "negative") S.baseKey = `${first}|colour`;
   const aladin = A.aladin("#fd-aladin", {
-    survey: "CDS/P/DSS2/color", fov: 0.3, cooFrame: "ICRSd", showReticle: false, showLayersControl: false,
+    survey: hipsAddress(first), ...(start ? { target: `${start.ra} ${start.dec}` } : {}), fov: 0.3, cooFrame: "ICRSd", showReticle: false, showLayersControl: false,
     showGotoControl: false, showFrame: true, showCooGridControl: false, showSimbadPointerControl: true,
     showFullscreenControl: true, showProjectionControl: false, showZoomControl: true, showContextMenu: true,
   });
@@ -434,27 +483,43 @@ async function checkCoverage(ra, dec) {
   const ids = [...new Set(SURVEYS.map((s) => s.id).concat(STAMPS.map((s) => s.id)))];
   try {
     const url = `https://alasky.cds.unistra.fr/MocServer/query?RA=${ra.toFixed(5)}&DEC=${dec.toFixed(5)}&SR=0.002&intersect=overlaps&fmt=json&get=id&ID=${encodeURIComponent(ids.join(","))}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("moc");
-    return new Set(await response.json());
+    return new Set(JSON.parse(await fetchText(url, 10000)));
   } catch { return null; }
+}
+
+/* The default before the coverage check answers: Pan-STARRS1 covers everything north of −30°. */
+function guessSurvey({ dec, radius }) {
+  if (radius > 3600) return "CDS/P/Mellinger/color";
+  return dec > -29.5 ? DEFAULT_SURVEYS[0] : DEFAULT_SURVEYS[1];
 }
 
 function pickDefaultSurvey() {
   if (S.target.radius > 3600) return "CDS/P/Mellinger/color";
-  return DEFAULT_SURVEYS.find((id) => !S.coverage || S.coverage.has(id)) || "CDS/P/DSS2/color";
+  if (!S.coverage) return S.target.dec > -29.5 ? DEFAULT_SURVEYS[0] : "CDS/P/DSS2/color";
+  return DEFAULT_SURVEYS.find((id) => S.coverage.has(id)) || "CDS/P/DSS2/color";
+}
+
+/* The image layer for a survey: its single band when the negative look is on. Legacy's r images
+   stop short of the northern sky its colour images cover, so Pan-STARRS1 r stands in there. */
+function baseLayerId(s) {
+  if (S.look !== "negative" || s.mono || !s.neg) return s.id;
+  const missing = S.coverage && SURVEY_BY_ID.has(s.neg) && !S.coverage.has(s.neg), ps1 = "CDS/P/PanSTARRS/DR1/r";
+  return missing && S.coverage.has(ps1) ? ps1 : s.neg;
 }
 
 function applySurvey(keepFov = true) {
   if (!S.aladin) return;
   const s = SURVEY_BY_ID.get(S.survey) || SURVEY_BY_ID.get("CDS/P/DSS2/color");
   const negative = S.look === "negative";
-  const id = negative && !s.mono && s.neg ? s.neg : s.id;
+  const id = baseLayerId(s), key = `${id}|${S.look}`;
   const fov = S.aladin.getFov()[0];
-  try { S.aladin.setBaseImageLayer(id); } catch { S.aladin.setImageSurvey(id); }
+  if (key !== S.baseKey) {          // the same survey again: keep its layer and the tiles it has
+    try { S.aladin.setBaseImageLayer(hipsAddress(id)); } catch { S.aladin.setImageSurvey(id); }
+    S.baseKey = key;
+  }
   S.negativeLayer = negative ? id : "";
   if (negative) for (const delay of [250, 900, 2200]) setTimeout(() => styleNegative(id), delay);
-  document.getElementById("fd-map-title").textContent = negative && id !== s.id ? `${s.label.split(" · ")[0]} · ${id.split("/").pop()} band, negative` : negative ? `${s.label}, negative` : s.label;
+  document.getElementById("fd-map-title").textContent = negative && id !== s.id ? `${(SURVEY_BY_ID.get(id) || s).label.split(" · ")[0]} · ${id.split("/").pop()} band, negative` : negative ? `${s.label}, negative` : s.label;
   document.getElementById("fd-contrast-row").hidden = !negative;
   // Overlays switch to darker inks on the white negative.
   const L = S.layers;
@@ -467,15 +532,17 @@ function applySurvey(keepFov = true) {
 /* Negative: FITS tiles, reversed grey scale, cuts set from the survey's own defaults. */
 function styleNegative(id) {
   const layer = S.aladin && S.aladin.getBaseImageLayer();
-  if (!layer || layer.id !== id || S.look !== "negative") return;
+  if (!layer || layer.id !== hipsAddress(id) || S.look !== "negative") return;
   try {
     const formats = layer.getAvailableFormats ? layer.getAvailableFormats() : [];
     if (formats.includes("fits") && layer.imgFormat !== "fits") layer.setImageFormat("fits");
-    layer.setColormap("grayscale", { stretch: "asinh", reversed: true });
+    const linear = id.includes("/PanSTARRS/");       // its sky noise swamps the asinh stretch used for the others
+    layer.setColormap("grayscale", { stretch: linear ? "linear" : "asinh", reversed: true });
     const lo = layer.defaultFitsMinCut, hi = layer.defaultFitsMaxCut;
     if (isFinite(lo) && isFinite(hi) && hi > lo) {
       const d = hi - lo;
-      layer.setCuts(lo + 0.02 * d, lo + Math.max(0.03, (63 - S.depth) / 100) * d);
+      if (linear) layer.setCuts(lo, lo + Math.max(0.05, (63 - S.depth) / 33) * d);
+      else layer.setCuts(lo + 0.02 * d, lo + Math.max(0.03, (63 - S.depth) / 100) * d);
     }
   } catch { /* colour-only survey */ }
 }
@@ -486,7 +553,7 @@ function applyBlend() {
   document.getElementById("fd-blend-row").hidden = !S.blend;
   if (!S.blend) return;
   try {
-    const layer = S.aladin.setOverlayImageLayer(S.blend, "blend");
+    const layer = S.aladin.setOverlayImageLayer(hipsAddress(S.blend), "blend");
     const set = (l) => { try { l.setOpacity(S.mix / 100); } catch { /* not ready */ } };
     if (layer && layer.setOpacity) set(layer);
     setTimeout(() => { const l = S.aladin.getOverlayImageLayer("blend"); if (l) set(l); }, 300);
@@ -1115,12 +1182,28 @@ async function setTarget(target, { keepView = false } = {}) {
   if (target.kind === "custom") document.getElementById("fd-query").value = target.name;
   document.title = `${target.name} · Finder · DOT GRB Alerts`;
   renderSummary();
-  S.coverage = await checkCoverage(target.ra, target.dec);
-  S.defaultSurvey = pickDefaultSurvey();
+  // Show the image at once; which surveys cover the position is filled in when CDS answers.
+  S.coverage = null;
+  S.defaultSurvey = guessSurvey(target);
   if (!S.survey) S.survey = S.defaultSurvey;
+  fillSurveySelects();
+  renderLinks();
+  showTarget(target);
+  const coverage = await checkCoverage(target.ra, target.dec);
+  if (S.target !== target) return;                       // another target was chosen meanwhile
+  S.coverage = coverage;
+  const guessed = S.defaultSurvey;
+  S.defaultSurvey = pickDefaultSurvey();
+  if (S.survey === guessed && guessed !== S.defaultSurvey) S.survey = S.defaultSurvey;
+  const survey = SURVEY_BY_ID.get(S.survey);
+  if (S.aladin && survey && `${baseLayerId(survey)}|${S.look}` !== S.baseKey) applySurvey();
   fillSurveySelects();
   renderStamps();
   renderLinks();
+  rememberState();
+}
+
+function showTarget(target) {
   if (!S.aladin) return;
   S.aladin.gotoRaDec(target.ra, target.dec);
   const fov = S.urlFov || defaultFov();
@@ -1268,6 +1351,8 @@ function wire() {
 
 async function main() {
   const want = readState();
+  const script = loadScript("https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js");
+  script.catch(() => {});                                // reported by startAladin below
   wire();
   renderCatList();
   renderFieldList();
@@ -1284,18 +1369,21 @@ async function main() {
     setFooterUpdated(index.generated);
   } catch { S.index = []; }
   fillTriggerSelect();
-  try { await startAladin(); }
+  const ra = Number(want.ra), dec = Number(want.dec);
+  const position = want.ra && want.dec && ra >= 0 && ra < 360 && Math.abs(dec) <= 90;
+  // Default: the newest trigger with a usable position, preferring one with a counterpart or a small error circle.
+  const pick = S.index.find((e) => e.ra !== null && e.ra !== undefined && (e.counterpart || (e.radius_arcsec || 1e9) <= 900))
+    || S.index.find((e) => e.ra !== null && e.ra !== undefined);
+  const entry = want.id ? S.index.find((e) => e.id === want.id && e.ra !== null && e.ra !== undefined) : position || want.q ? null : pick;
+  const start = entry ? { ra: entry.ra, dec: entry.dec, radius: entry.radius_arcsec || 0 } : position && !want.id ? { ra, dec, radius: 0 } : null;
+  try { await startAladin(script, start); }
   catch {
     document.getElementById("fd-aladin").innerHTML = `<div class="aladin-fallback">Aladin Lite could not load. The stamps, links and catalogue links below still work.</div>`;
   }
   const keep = { keepView: true };
   if (want.id) { await chooseTrigger(want.id, keep); return; }
-  const ra = Number(want.ra), dec = Number(want.dec);
-  if (want.ra && want.dec && ra >= 0 && ra < 360 && Math.abs(dec) <= 90) { await setTarget(customTarget(ra, dec, want.name || ""), keep); return; }
+  if (position) { await setTarget(customTarget(ra, dec, want.name || ""), keep); return; }
   if (want.q) { document.getElementById("fd-query").value = want.q; await submitQuery(want.q); return; }
-  // Default: the newest trigger with a usable position, preferring one with a counterpart or a small error circle.
-  const pick = S.index.find((e) => e.ra !== null && e.ra !== undefined && (e.counterpart || (e.radius_arcsec || 1e9) <= 900))
-    || S.index.find((e) => e.ra !== null && e.ra !== undefined);
   if (pick) await chooseTrigger(pick.id, keep);
   else await setTarget(customTarget(0, 0, ""), keep);
 }
