@@ -239,12 +239,12 @@ async function triggerTarget(id) {
   const main = c ? { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec } : best;
   if (main.ra === null || main.ra === undefined) throw new Error("no position");
   // Only the latest refined position and its error circle: earlier notices and other Circulars are left out.
-  const circles = main.radius_arcsec ? [{ ra: main.ra, dec: main.dec, r: main.radius_arcsec, label: c ? `GCN ${c.circular}` : best.instrument || "", best: true }] : [];
+  const circles = main.radius_arcsec ? [{ ra: main.ra, dec: main.dec, r: main.radius_arcsec, label: c ? cpSource(c) : best.instrument || "", best: true }] : [];
   const cps = [];
   return {
     kind: "trigger", id: record.id, name: record.event_name || record.name, alias: record.event_name ? record.name : "",
     ra: main.ra, dec: main.dec, radius: main.radius_arcsec || 0, instrument: record.instrument || "",
-    basis: c ? `${({ optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" })[c.kind] || "Counterpart"} · GCN ${c.circular}` : best.instrument || "",
+    basis: c ? `${cpLabel(c)} · ${cpSource(c)}` : best.instrument || "",
     trigger_time: record.trigger_time, redshift: record.redshift || null, circles, cps,
   };
 }
@@ -1224,7 +1224,7 @@ function fillTriggerSelect() {
   const select = document.getElementById("fd-trigger");
   const usable = S.index.filter((e) => e.ra !== null && e.ra !== undefined);
   const fine = usable.filter((e) => (e.radius_arcsec || 0) <= 3600), coarse = usable.filter((e) => (e.radius_arcsec || 0) > 3600);
-  const option = (e) => `<option value="${esc(e.id)}">${esc(e.event_name || e.name)} · ${esc(MISSION_SHORT[mission(e.instrument)])} · ±${esc(fmtRadius(e.radius_arcsec))}${e.counterpart ? " · counterpart" : ""}</option>`;
+  const option = (e) => `<option value="${esc(e.id)}">${esc(e.event_name || e.name)} · ${esc(MISSION_SHORT[mission(e.instrument)])} · ±${esc(fmtRadius(e.radius_arcsec))}${e.counterpart ? (e.counterpart.candidate ? " · candidate" : " · counterpart") : ""}</option>`;
   select.innerHTML = `<option value="">Custom position</option><optgroup label="Positions under 1°">${fine.map(option).join("")}</optgroup>`
     + (coarse.length ? `<optgroup label="Large error regions">${coarse.map(option).join("")}</optgroup>` : "");
 }

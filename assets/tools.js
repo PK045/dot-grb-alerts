@@ -113,7 +113,7 @@ function buildToo() {
   const cp = record.counterpart;
   const nightDMY = $("too-night").value ? $("too-night").value.split("-").reverse().join("/") : "[date]";
   const type = $("too-type").value;
-  const object = cp && cp.kind === "optical" ? `the optical afterglow of ${label}` : label;
+  const object = cp && cp.kind === "optical" ? `the optical afterglow${cp.candidate ? " candidate" : ""} of ${label}` : label;
   const pid = $("too-pid").value.trim() || "[Proposal ID]";
   const amount = hours === 1 ? "one hour" : hours === 2 ? "two hours" : `${hours} hours`;
   const info = $("too-window");
@@ -153,7 +153,7 @@ function buildToo() {
   }
   const inst = $("too-inst").value.trim();
   const best = bestPosition();
-  const where = cp ? `${COUNTERPART_LABEL[cp.kind]} position, uncertainty ${fmtRadius(cp.radius_arcsec)}, GCN Circ. ${cp.circular}`
+  const where = cp ? `${cpLabel(cp).replace(/ position$/, "")} position, uncertainty ${fmtRadius(cp.radius_arcsec)}, ${cpSource(cp, "GCN Circ.")}`
     : best.radius_arcsec ? `${(best.instrument || "Best").replace(/\s*\/\s*/g, "/")} position, error radius ${fmtRadius(best.radius_arcsec)}` : "";
   const lines = [
     "Respected Sir/Ma'am,", "",
@@ -320,7 +320,7 @@ async function drawFindingChart() {
   g.font = "700 32px system-ui, sans-serif";
   g.fillText(`${name} · DOT finding chart`, FC_LEFT, 50);
   g.font = "20px ui-monospace, Menlo, Consolas, monospace";
-  const where = best.counterpart ? `${COUNTERPART_LABEL[best.counterpart.kind]}, GCN ${best.counterpart.circular}` : (best.instrument || "best position");
+  const where = best.counterpart ? `${cpLabel(best.counterpart)}, ${cpSource(best.counterpart)}` : (best.instrument || "best position");
   g.fillText(`RA ${fmtRA(best.ra)}  Dec ${fmtDec(best.dec)} (J2000) · ±${fmtRadius(r)} · ${where}`.slice(0, 92), FC_LEFT, 88);
   g.font = "17px system-ui, sans-serif"; g.fillStyle = "#444";
   g.fillText(`${survey.label} via CDS hips2fits · ${fov.toFixed(1)}′ × ${fov.toFixed(1)}′ · north up, east left · red ticks: target · orange: ${inst.name} field`, FC_LEFT, FC_TOP + FC_SIZE + 32);
@@ -455,11 +455,11 @@ function buildDraft() {
   }
   lines.push(intro, "");
 
-  const where = cp ? `the ${COUNTERPART_LABEL[cp.kind].toLowerCase().replace("x-ray position", "X-ray position")} reported in GCN Circ. ${cp.circular}`
+  const where = cp ? `the ${cpLabel(cp).toLowerCase().replace("x-ray", "X-ray")} reported in ${cpSource(cp, "GCN Circ.").replace(/ notice$/, " GCN notice")}`
     : `the ${fmtRadius(best.radius_arcsec)} ${best.instrument ? `${best.instrument.replace(/\s*\/\s*/g, "/")} ` : ""}error circle`;
   let result;
   if (detected) {
-    result = cp && cp.kind === "optical" ? `We detect the optical counterpart reported in GCN Circ. ${cp.circular}.`
+    result = cp && cp.kind === "optical" ? `We detect the ${cpLabel(cp).toLowerCase()} reported in GCN Circ. ${cp.circular}.`
       : cp ? `We detect a ${band} source inside the X-ray error circle reported in GCN Circ. ${cp.circular}.`
       : `We detect a ${band} source inside ${where}.`;
   } else {

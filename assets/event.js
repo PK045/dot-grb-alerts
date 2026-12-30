@@ -37,13 +37,11 @@ function nightTimeMs(dateStr, hhmm) {
   return Date.parse(`${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
 }
 
-const COUNTERPART_LABEL = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
-
 /* The position everything on the page uses: a counterpart reported in a Circular when
    there is one, else the best notice position. */
 function bestPosition() {
   const c = record.counterpart;
-  if (c) return { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec, instrument: `${COUNTERPART_LABEL[c.kind]} (GCN ${c.circular})`, counterpart: c };
+  if (c) return { ra: c.ra, dec: c.dec, radius_arcsec: c.radius_arcsec, instrument: `${cpLabel(c)} (${cpSource(c)})`, counterpart: c };
   return record.best || {};
 }
 
@@ -114,7 +112,7 @@ function renderTriage() {
   const best = bestPosition();
   if (best.ra === null || best.ra === undefined) { document.getElementById("triage-card").hidden = true; return; }
   document.getElementById("triage-hint").textContent = best.counterpart
-    ? `For the ${COUNTERPART_LABEL[best.counterpart.kind].toLowerCase()} from GCN ${best.counterpart.circular} (±${fmtRadius(best.radius_arcsec)})`
+    ? `For the ${cpLabel(best.counterpart).toLowerCase().replace("x-ray", "X-ray")} from ${cpSource(best.counterpart)} (±${fmtRadius(best.radius_arcsec)})`
     : best.radius_arcsec
     ? `For the ${fmtRadius(best.radius_arcsec)} ${best.instrument || ""} error circle`.replace(/\s+error/, " error")
     : "Position without a quoted error radius";
@@ -416,7 +414,7 @@ async function renderAladin() {
     aladin.addCatalog(marks);
     for (const c of cps) {
       if (c.radius_arcsec >= 3) overlay.add(A.circle(c.ra, c.dec, c.radius_arcsec / 3600, { color: cpColor, lineWidth: 2 }));
-      marks.addSources([A.source(c.ra, c.dec, { name: `${COUNTERPART_LABEL[c.kind]} · GCN ${c.circular}` })]);
+      marks.addSources([A.source(c.ra, c.dec, { name: `${cpLabel(c)} · ${cpSource(c)}` })]);
     }
   }
   // The position the page uses (counterpart from a Circular, else the best notice position),
@@ -441,7 +439,7 @@ async function renderAladin() {
   aladin.addOverlay(sky.fieldOverlay);
   sky.holdFov = (value) => { touched = false; holdFov(value); };
   document.getElementById("aladin-legend").innerHTML =
-    `<span><i style="background:${colors.best}"></i>Best position (${best.counterpart ? `${esc(COUNTERPART_LABEL[best.counterpart.kind].toLowerCase())}, ` : ""}±${esc(fmtRadius(best.radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Notice positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`
+    `<span><i style="background:${colors.best}"></i>Best position (${best.counterpart ? `${esc(cpLabel(best.counterpart).toLowerCase().replace("x-ray", "X-ray"))}, ` : ""}±${esc(fmtRadius(best.radius_arcsec))})</span><span><i style="background:${colors.old}"></i>Notice positions</span><span><i style="background:${colors.candidate}"></i>Candidates</span>`
     + (cps.length ? `<span><i style="background:${cpColor}"></i>From Circulars</span>` : "");
   drawField(false);
 }
@@ -929,15 +927,15 @@ function renderTimeline() {
   // position the page uses), placed at the time its Circular came out.
   const positions = [...(record.positions || [])];
   const cp = record.counterpart;
-  if (cp) {
+  if (cp && !cp.notice) {
     const n = (cp.circulars || []).length;
-    positions.push({ ra: cp.ra, dec: cp.dec, radius_arcsec: cp.radius_arcsec, instrument: COUNTERPART_LABEL[cp.kind] || "Counterpart",
+    positions.push({ ra: cp.ra, dec: cp.dec, radius_arcsec: cp.radius_arcsec, instrument: cpLabel(cp),
       kind: "circular", time: cp.published || "", source: `GCN Circular ${cp.circular}`, source_url: `https://gcn.nasa.gov/circulars/${cp.circular}`,
       candidate: !!cp.candidate, counterpart: true,
       tags: ["Best position", cp.candidate ? "Candidate" : "Confirmed", n > 1 ? `${n} Circulars` : ""].filter(Boolean) });
     positions.sort((a, b) => (Date.parse(a.time) || Infinity) - (Date.parse(b.time) || Infinity));
   }
-  const best = (entry) => cp ? !!entry.counterpart : isBest(entry);
+  const best = (entry) => cp && !cp.notice ? !!entry.counterpart : isBest(entry);
   const trigger = Date.parse(record.trigger_time);
   let previous = null;
   const items = positions.map((entry) => {
@@ -1269,15 +1267,16 @@ function renderCounterpart() {
   document.getElementById("cp-hint").textContent = !list.length
     ? "No counterpart reported yet; these are the upper limits in the Circulars"
     : main
-    ? `${COUNTERPART_LABEL[main.kind]} reported in GCN ${main.circular}${main.confirmations > 1 ? `, repeated in ${main.confirmations - 1} more` : ""} · the page now uses this position`
-    : "Candidates reported in Circulars; none confirmed yet, so the page keeps the notice position";
+    ? `${cpLabel(main)} from ${cpSource(main)}${main.confirmations > 1 && !main.notice ? `, repeated in ${main.confirmations - 1} more` : ""} · the page uses this position${main.candidate ? ", not confirmed yet" : ""}`
+    : "The page keeps the notice position; the reason is given with each source";
   document.getElementById("cp-list").innerHTML = list.map((c, i) => `
     <div class="cp-item ${c === main || (main && c.circular === main.circular && c.ra === main.ra) ? "main" : ""}">
-      <div class="cp-row1"><span class="tag kind-${c.kind}">${esc(COUNTERPART_LABEL[c.kind])}</span>${c.candidate ? `<span class="tag">Candidate</span>` : ""}
+      <div class="cp-row1"><span class="tag kind-${c.kind}">${esc(cpLabel(c))}</span>${c.candidate && c.kind === "xray" ? `<span class="tag">Candidate</span>` : ""}
         ${c.label ? `<span class="muted">${esc(c.label)}</span>` : ""}</div>
       <div class="cp-coords"><span class="mono">${fmtRA(c.ra)} ${fmtDec(c.dec)}</span>
         <button class="icon-btn copy" data-cp="${i}" title="Copy coordinates" aria-label="Copy coordinates"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></button></div>
       <div class="cp-meta">± ${esc(fmtRadius(c.radius_arcsec))} · ${c.circulars.map((id) => `<a href="#circ-${id}" data-circ="${id}">GCN ${id}</a>`).join(", ")}</div>
+      ${c.unused ? `<div class="cp-meta cp-unused">Not used: ${esc(c.unused)}</div>` : ""}
     </div>`).join("");
   for (const button of document.querySelectorAll("#cp-list [data-cp]")) {
     const c = list[Number(button.dataset.cp)];

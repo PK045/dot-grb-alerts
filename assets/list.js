@@ -320,7 +320,7 @@ function renderPlan() {
         const windows = track.windows.map(([a, b]) => `${fmtIST(new Date(a), "time")}–${fmtIST(new Date(b), "time")}`).join(", ");
         return `<tr data-id="${esc(e.id)}" tabindex="0">
           <td class="num muted">${i + 1}</td>
-          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` <span class="tag kind-${esc(e.counterpart.kind)}" title="${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")} from GCN ${esc(String(e.counterpart.circular))}">${esc(CP_TAG[e.counterpart.kind] || "Counterpart")}</span>` : ""}${zTag(e)}${highZTag(e)}</div></td>
+          <td><div class="ev-name">${esc(e.event_name || e.name)}</div><div class="ev-sub">${missionBadge(e.instrument)} T+${fmtDuration(Date.now() - Date.parse(e.trigger_time))}${e.counterpart ? ` <span class="tag kind-${esc(e.counterpart.kind)}" title="${esc(cpLabel(e.counterpart))} from ${esc(cpSource(e.counterpart))}">${esc(CP_TAG[e.counterpart.kind] || "Counterpart")}${e.counterpart.candidate ? "?" : ""}</span>` : ""}${zTag(e)}${highZTag(e)}</div></td>
           <td><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub"><span class="verdict-chip ${verdict.t.cls}">${esc(verdict.t.cls === "large" ? "Too large to tile" : `${verdict.inst.name} · ${verdict.t.label.toLowerCase()}`)}</span></div></td>
           <td class="num"><strong>${windows}</strong><div class="ev-sub">${fmtDuration(track.minutes * 60000)} up</div></td>
           <td class="num">${fmtIST(new Date(track.best.t), "time")}<div class="ev-sub">${track.best.alt.toFixed(0)}° · airmass ${airmass(track.best.alt)}</div></td>
@@ -503,7 +503,7 @@ function renderTable() {
         <td>${statusBadge(e.status, e.windows, e.nature)}${e.nature ? "" : liveText}</td>
         <td class="num"><span class="nowrap">${fmtIST(e.trigger_time)}</span><div class="ev-sub">${fmtAgo(e.trigger_time, now)}</div></td>
         <td class="col-inst">${missionBadge(e.instrument)}<div class="ev-sub">${esc((e.instrument || "").split("/").pop().trim())}${(e.detections || []).length > 1 ? ` · +${e.detections.length - 1} more` : ""}</div></td>
-        <td class="num"><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub">${e.counterpart ? `<span class="tag kind-${esc(e.counterpart.kind)}">${esc(CP_SHORT[e.counterpart.kind] || "Counterpart")}</span>` : esc(e.best_instrument || "")}</div></td>
+        <td class="num"><strong>${esc(fmtRadius(e.radius_arcsec))}</strong><div class="ev-sub">${e.counterpart ? `<span class="tag kind-${esc(e.counterpart.kind)}">${esc(cpLabel(e.counterpart))}</span>` : esc(e.best_instrument || "")}</div></td>
         <td class="col-pos mono">${fmtRA(e.ra)}<br>${fmtDec(e.dec)}</td>
         <td><span class="count ${e.circulars ? "" : "zero"}">${e.circulars || 0}</span></td>
         <td class="col-upd ev-sub">${fmtAgo(e.updated, now)}</td>
@@ -608,7 +608,6 @@ function highZTag(e) {
   return e.high_z ? ` <span class="tag kind highz" title="${esc(`Possible high redshift, or dust: ${e.high_z}. TANSPEC in J, H or Ks is the safer choice`)}">High z?</span>` : "";
 }
 const CP_TAG = { optical: "Optical", xray: "X-ray", radio: "Radio" };   // the plan table has little room
-const CP_SHORT = { optical: "Optical counterpart", xray: "X-ray position", radio: "Radio counterpart" };
 
 /* Hourly cloud forecast from an hour before dusk to an hour after dawn. */
 async function renderClouds(dusk, dawn) {

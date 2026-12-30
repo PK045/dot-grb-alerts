@@ -1062,3 +1062,11 @@ function cloudChip(c) {
   const k = cloudClass(c.total);
   return `<span class="cloud-chip ${k.cls}" title="Forecast cloud ${Math.round(c.total)}% (low ${Math.round(c.low)}%, mid ${Math.round(c.mid)}%, high ${Math.round(c.high)}%) · humidity ${Math.round(c.rh)}% · wind up to ${Math.round(c.wind)} km/h · Open-Meteo">${k.text} · ${Math.round(c.total)}%</span>`;
 }
+
+/* What a position from the Circulars is called, and where it came from. A candidate is used
+   (it is the sharpest position that fits) but never called a counterpart. */
+function cpLabel(c) {
+  if (c.kind === "xray") return "X-ray position";
+  return `${c.kind === "radio" ? "Radio" : "Optical"} ${c.candidate ? "candidate" : "counterpart"}`;
+}
+const cpSource = (c, gcn = "GCN") => c.notice ? `${c.notice} notice` : `${gcn} ${c.circular}`;

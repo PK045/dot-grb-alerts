@@ -773,6 +773,7 @@ table.events tbody tr:hover { background: var(--inner); }
 .lc-tip .lc-tip-close { float: right; margin: -4px -6px 0 8px; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .lc-tip .lc-tip-close:hover, .lc-tip .lc-tip-close:focus-visible { color: var(--ink-2); background: var(--line-soft); }
 .lc-tip .lc-tip-band { font-weight: 600; font-size: 12px; color: var(--muted); margin-left: 4px; }
+.cp-meta.cp-unused { color: var(--ink-2); margin-top: 3px; }
 .lc-tip .lc-tip-row { display: block; color: var(--ink-2); }
 .lc-tip .lc-tip-src { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .lc-tip .lc-tip-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
