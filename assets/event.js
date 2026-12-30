@@ -1293,7 +1293,9 @@ const fmtLcTime = (sec) => sec < 600 ? `${Math.round(sec)} s` : fmtDuration(sec 
 const lcPointLabel = (p) => `${p.band === "?" ? "Unknown band" : p.band} ${p.upper ? "fainter than" : ""} ${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""}${isVegaBand(p.band) ? " Vega" : ""} at T+${fmtLcTime(p.t)}, GCN ${p.circular}`.replace(/\s+/g, " ");
 
 /* Hovering a measurement rings it, dims the rest and shows its values with links to the Circular.
-   The card stays while the pointer moves onto it, so the links can be clicked; a tap or Enter pins it. */
+   The card stays while the pointer moves onto it, so the links can be clicked. A click or tap pins it
+   until it is closed; a tap only opens the card once the finger is up, or it would press the link
+   that appears under it. */
 function setupLightCurveHover(rows, t0, W, H) {
   const svg = document.getElementById("cp-svg");
   const wrap = svg.closest(".lc-wrap");
@@ -1307,17 +1309,19 @@ function setupLightCurveHover(rows, t0, W, H) {
   tip.hidden = true;
   const ring = svg.querySelector(".lc-ring");
   const subjects = new Map((record.circulars || []).map((c) => [String(c.id), c.subject]));
-  let current = null, hideTimer = null;
+  let current = null, hideTimer = null, pinned = false, openedAt = 0;
+  let byTouch = false;     // the last press on the plot was a finger or pen
 
   const hide = () => {
     clearTimeout(hideTimer);
+    pinned = false;
     tip.hidden = true;
     ring.setAttribute("visibility", "hidden");
     svg.classList.remove("hovering");
     for (const el of svg.querySelectorAll(".lc-pt.hot")) el.classList.remove("hot");
     current = null;
   };
-  const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 350); };
+  const hideSoon = () => { clearTimeout(hideTimer); if (!pinned) hideTimer = setTimeout(hide, 350); };
 
   const show = (i) => {
     clearTimeout(hideTimer);
@@ -1339,6 +1343,7 @@ function setupLightCurveHover(rows, t0, W, H) {
     const when = new Date(t0 + p.t * 1000);
     const band = p.band === "?" ? "band not given" : p.band;
     tip.innerHTML = `
+      <button class="lc-tip-close" type="button" aria-label="Close">×</button>
       <b>${p.upper ? "&gt; " : ""}${p.mag.toFixed(2)}${p.err ? ` ± ${Number(p.err).toFixed(2)}` : ""} <span class="lc-tip-band">${esc(band)}${isVegaBand(p.band) ? " (Vega)" : ""}${p.upper ? " · upper limit" : ""}</span></b>
       ${p.quoted !== undefined ? `<span class="lc-tip-row muted">Quoted as ${p.quoted.toFixed(2)} AB</span>` : ""}
       <span class="lc-tip-row">T+${esc(fmtLcTime(p.t))} · ${esc(fmtIST(when, "date"))} ${esc(fmtIST(when, "time"))} IST</span>
@@ -1346,6 +1351,15 @@ function setupLightCurveHover(rows, t0, W, H) {
       <span class="lc-tip-row lc-tip-src">GCN ${esc(id)}${subject ? ` · ${esc(subject.replace(/^[^:]{0,40}:\s*/, ""))}` : ""}</span>
       <span class="lc-tip-links"><a href="https://gcn.nasa.gov/circulars/${esc(id)}" target="_blank" rel="noopener">Open GCN ${esc(id)} ↗</a>${subjects.has(id) ? `<a href="#circ-${esc(id)}" data-circ="${esc(id)}">Read on this page</a>` : ""}</span>`;
     tip.hidden = false;
+    openedAt = performance.now();
+    // On a phone the card would cover the plot, so it hangs from the plot's lower edge.
+    const docked = wrap.clientWidth < 480;
+    tip.classList.toggle("docked", docked);
+    if (docked) {
+      tip.classList.remove("below");
+      tip.style.left = tip.style.top = "";
+      return;
+    }
     // Place above the point, or below it near the top edge; keep it inside the plot box.
     const box = svg.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
     const px = box.left - outer.left + (cx / W) * box.width, py = box.top - outer.top + (cy / H) * box.height;
@@ -1356,18 +1370,42 @@ function setupLightCurveHover(rows, t0, W, H) {
     tip.style.top = `${below ? py + 14 : py - 14}px`;
   };
 
-  svg.onpointerover = (ev) => { const i = ev.target.dataset?.i; if (ev.target.classList.contains("lc-hit") && i != null) show(Number(i)); };
-  svg.onpointerout = (ev) => { if (ev.target.classList.contains("lc-hit")) hideSoon(); };
-  // On a touch screen pointer-out follows the tap at once; the click after it keeps the card open.
-  svg.onclick = (ev) => { const i = ev.target.dataset?.i; if (ev.target.classList.contains("lc-hit") && i != null) show(Number(i)); };
+  // The measurement at a click, or for a finger the nearest one within reach of it.
+  const pointAt = (ev) => {
+    if (ev.target.classList.contains("lc-hit") && !byTouch) return Number(ev.target.dataset.i);
+    let best = null, reach = byTouch ? 26 : 0;
+    for (const hit of svg.querySelectorAll(".lc-hit")) {
+      const r = hit.getBoundingClientRect();
+      const d = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY);
+      if (d < reach) { reach = d; best = Number(hit.dataset.i); }
+    }
+    return best;
+  };
+  const pin = (i) => {
+    show(i);
+    clearTimeout(hideTimer);
+    pinned = true;
+    if (tip.classList.contains("docked")) tip.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  svg.onpointerdown = (ev) => { byTouch = ev.pointerType !== "mouse"; };
+  svg.onpointerover = (ev) => { if (ev.pointerType === "mouse" && ev.target.classList.contains("lc-hit") && !pinned) show(Number(ev.target.dataset.i)); };
+  svg.onpointerout = (ev) => { if (ev.pointerType === "mouse" && ev.target.classList.contains("lc-hit")) hideSoon(); };
+  svg.onclick = (ev) => {
+    const i = pointAt(ev);
+    byTouch = false;
+    if (i == null) hide(); else pin(i);
+  };
   svg.onkeydown = (ev) => {
     if (ev.key === "Escape") hide();
-    if (ev.key === "Enter" && current != null) tip.querySelector("a")?.focus();
+    if (ev.key === "Enter" && current != null) { pinned = true; tip.querySelector("a")?.focus(); }
   };
   tip.onpointerenter = () => clearTimeout(hideTimer);
-  tip.onpointerleave = hideSoon;
+  tip.onpointerleave = (ev) => { if (ev.pointerType === "mouse") hideSoon(); };
   tip.onkeydown = (ev) => { if (ev.key === "Escape") { const i = current; hide(); svg.querySelector(`.lc-hit[data-i="${i}"]`)?.focus(); } };
   tip.onclick = (ev) => {
+    if (performance.now() - openedAt < 350) { ev.preventDefault(); return; }   // the end of a double tap
+    if (ev.target.closest(".lc-tip-close")) { hide(); return; }
     const link = ev.target.closest("[data-circ]");
     if (!link) return;
     const node = document.getElementById(`circ-${link.dataset.circ}`);
@@ -1375,10 +1413,10 @@ function setupLightCurveHover(rows, t0, W, H) {
   };
   // Focus has no on-property, so these listeners are added once and call the latest render's
   // functions; a tap elsewhere closes the card (touch screens have no pointer-out).
-  wrap.lc = { show, hide, hideSoon, tip, svg };
+  wrap.lc = { show, hide, hideSoon, tip, svg, touching: () => byTouch };
   if (!wrap.dataset.lcHover) {
     wrap.dataset.lcHover = "1";
-    svg.addEventListener("focusin", (ev) => { const i = ev.target.dataset?.i; if (i != null) wrap.lc.show(Number(i)); });
+    svg.addEventListener("focusin", (ev) => { const i = ev.target.dataset?.i; if (i != null && !wrap.lc.touching()) wrap.lc.show(Number(i)); });
     svg.addEventListener("focusout", (ev) => { if (!wrap.lc.tip.contains(ev.relatedTarget)) wrap.lc.hideSoon(); });
     tip.addEventListener("focusout", (ev) => { if (!wrap.contains(ev.relatedTarget)) wrap.lc.hideSoon(); });
     document.addEventListener("pointerdown", (ev) => { if (!wrap.contains(ev.target)) wrap.lc.hide(); });
