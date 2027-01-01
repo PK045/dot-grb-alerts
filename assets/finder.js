@@ -1024,33 +1024,48 @@ async function exportPNG(button) {
     await img.decode();
     const [vw] = S.aladin.getSize(), k = img.width / vw;
     const t = S.target, fovX = S.aladin.getFov()[0] * 60, light = S.look === "negative";
-    const pad = Math.round(20 * k), head = Math.round(78 * k);
-    const legend = legendItems();
-    const perRow = Math.max(1, Math.floor((img.width - 2 * pad) / (190 * k)));
-    const foot = Math.round((Math.ceil(legend.length / perRow) * 22 + 46) * k);
-    const canvas = document.createElement("canvas");
+    const pad = Math.round(20 * k), p = pointing();
+    const font = (size, weight = 400) => `${weight} ${Math.round(size * k)}px Inter, system-ui, sans-serif`;
+    const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+    // Everything is measured first: on a phone the heading and the legend need more lines than on a wide screen.
+    const ink = light ? "#111318" : "#f3f4f7", muted = light ? "#555b68" : "#9aa0ae";
+    const heading = [];
+    let head = 8 * k;
+    const addHeading = (text, size, weight, color, step) => {
+      ctx.font = font(size, weight);
+      for (const line of canvasLines(ctx, text, img.width)) { head += step * k; heading.push({ line, y: Math.round(head), font: ctx.font, color }); }
+    };
+    addHeading(`${t.name} · DOT / DFOT finding chart`, 22, 700, ink, 25);
+    head += 3 * k;
+    addHeading(`Target ${fmtRA(t.ra)} ${fmtDec(t.dec)} (J2000)${t.radius ? ` · error radius ${fmtRadius(t.radius)}` : ""}${S.dx || S.dy || S.pa ? ` · pointing ${fmtRA(p.ra)} ${fmtDec(p.dec)}${S.pa ? `, PA ${S.pa}°` : ""}` : ""}`, 13.5, 400, muted, 18);
+    addHeading(`${document.getElementById("fd-map-title").textContent} · ${fmtArcmin(fovX)} across · north up, east left · made ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`, 13.5, 400, muted, 18);
+    head = Math.round(head + 8 * k);
+    ctx.font = font(13);
+    const legend = [];
+    let lx = 0, ly = 24 * k;
+    for (const item of legendItems()) {
+      const lines = canvasLines(ctx, item.label, img.width - 18 * k);
+      const width = 18 * k + Math.max(...lines.map((line) => ctx.measureText(line).width));
+      if (lx && lx + width > img.width) { lx = 0; ly += 22 * k; }
+      legend.push({ ...item, lines, x: pad + lx, y: ly });
+      lx += width + 20 * k;
+      ly += (lines.length - 1) * 17 * k;
+    }
+    ctx.font = font(11.5);
+    const credit = canvasLines(ctx, "DOT GRB Alerts · images via CDS Aladin Lite / HiPS", img.width);
+    const foot = Math.round(ly + (credit.length * 16 + 28) * k);
     canvas.width = img.width + 2 * pad;
     canvas.height = img.height + head + foot;
-    const ctx = canvas.getContext("2d");
-    const ink = light ? "#111318" : "#f3f4f7", muted = light ? "#555b68" : "#9aa0ae";
     ctx.fillStyle = light ? "#ffffff" : "#0c0d11";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = ink;
-    ctx.font = `700 ${Math.round(22 * k)}px Inter, system-ui, sans-serif`;
-    ctx.fillText(`${t.name} · DOT / DFOT finding chart`, pad, Math.round(32 * k));
-    ctx.fillStyle = muted;
-    ctx.font = `${Math.round(13.5 * k)}px Inter, system-ui, sans-serif`;
-    const p = pointing();
-    const line2 = `Target ${fmtRA(t.ra)} ${fmtDec(t.dec)} (J2000)${t.radius ? ` · error radius ${fmtRadius(t.radius)}` : ""}${S.dx || S.dy || S.pa ? ` · pointing ${fmtRA(p.ra)} ${fmtDec(p.dec)}${S.pa ? `, PA ${S.pa}°` : ""}` : ""}`;
-    ctx.fillText(line2, pad, Math.round(54 * k));
-    ctx.fillText(`${document.getElementById("fd-map-title").textContent} · ${fmtArcmin(fovX)} across · north up, east left · made ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`, pad, Math.round(72 * k));
+    for (const row of heading) { ctx.font = row.font; ctx.fillStyle = row.color; ctx.fillText(row.line, pad, row.y); }
     ctx.drawImage(img, pad, head);
     // Compass (top right) and scale bar (bottom left) on the image.
     const cx = pad + img.width - 46 * k, cy = head + 50 * k, len = 30 * k;
-    ctx.strokeStyle = "#ffffff"; ctx.fillStyle = "#ffffff"; ctx.lineWidth = 2 * k;
-    ctx.shadowColor = "rgba(0,0,0,.8)"; ctx.shadowBlur = 4 * k;
+    ctx.strokeStyle = ctx.fillStyle = light ? "#111318" : "#ffffff"; ctx.lineWidth = 2 * k;
+    ctx.shadowColor = light ? "rgba(255,255,255,.9)" : "rgba(0,0,0,.8)"; ctx.shadowBlur = 4 * k;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - len); ctx.moveTo(cx, cy); ctx.lineTo(cx - len, cy); ctx.stroke();
-    ctx.font = `700 ${Math.round(13 * k)}px Inter, system-ui, sans-serif`;
+    ctx.font = font(13, 700);
     ctx.textAlign = "center"; ctx.fillText("N", cx, cy - len - 6 * k);
     ctx.textAlign = "right"; ctx.fillText("E", cx - len - 5 * k, cy + 5 * k);
     const scale = niceScale(fovX), px = scale / fovX * img.width;
@@ -1060,16 +1075,17 @@ async function exportPNG(button) {
     ctx.fillText(scale >= 1 ? `${scale}′` : `${Math.round(scale * 60)}″`, sx + px / 2, sy - 9 * k);
     ctx.shadowBlur = 0; ctx.textAlign = "left";
     // Legend under the image.
-    ctx.font = `${Math.round(13 * k)}px Inter, system-ui, sans-serif`;
-    legend.forEach((item, i) => {
-      const x = pad + (i % perRow) * 190 * k, y = head + img.height + 24 * k + Math.floor(i / perRow) * 22 * k;
+    ctx.font = font(13);
+    for (const item of legend) {
+      const x = item.x, y = head + img.height + item.y;
       ctx.strokeStyle = item.color; ctx.fillStyle = item.color; ctx.lineWidth = 2 * k;
       if (item.square) ctx.strokeRect(x, y - 9 * k, 11 * k, 11 * k); else { ctx.beginPath(); ctx.arc(x + 5.5 * k, y - 3.5 * k, 5 * k, 0, 2 * Math.PI); ctx.fill(); }
-      ctx.fillStyle = ink; ctx.fillText(item.label, x + 18 * k, y);
-    });
+      ctx.fillStyle = ink;
+      item.lines.forEach((line, i) => ctx.fillText(line, x + 18 * k, y + i * 17 * k));
+    }
     ctx.fillStyle = muted;
-    ctx.font = `${Math.round(11.5 * k)}px Inter, system-ui, sans-serif`;
-    ctx.fillText("DOT GRB Alerts · images via CDS Aladin Lite / HiPS", pad, canvas.height - 14 * k);
+    ctx.font = font(11.5);
+    credit.forEach((line, i) => ctx.fillText(line, pad, canvas.height - (14 + (credit.length - 1 - i) * 16) * k));
     canvas.toBlob((blob) => {
       if (!blob) return;
       const link = document.createElement("a");

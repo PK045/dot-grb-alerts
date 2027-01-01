@@ -176,7 +176,7 @@ function buildToo() {
 
 /* ---------------- finding chart ---------------- */
 const FC = { inst: null, cache: new Map(), drawn: false, visible: false };
-const FC_SIZE = 900, FC_TOP = 110, FC_LEFT = 50;
+const FC_SIZE = 900, FC_TOP = 138, FC_LEFT = 50;
 
 function fcSurvey(dec) {
   return dec > -29.5 ? { hips: "CDS/P/PanSTARRS/DR1/r", label: "Pan-STARRS1 r" } : { hips: "CDS/P/DSS2/red", label: "DSS2 red" };
@@ -321,10 +321,12 @@ async function drawFindingChart() {
   g.fillText(`${name} · DOT finding chart`, FC_LEFT, 50);
   g.font = "20px ui-monospace, Menlo, Consolas, monospace";
   const where = best.counterpart ? `${cpLabel(best.counterpart)}, ${cpSource(best.counterpart)}` : (best.instrument || "best position");
-  g.fillText(`RA ${fmtRA(best.ra)}  Dec ${fmtDec(best.dec)} (J2000) · ±${fmtRadius(r)} · ${where}`.slice(0, 92), FC_LEFT, 88);
+  g.fillText(`RA ${fmtRA(best.ra)}  Dec ${fmtDec(best.dec)} (J2000) · ±${fmtRadius(r)}`, FC_LEFT, 88);
+  g.fillText(canvasLines(g, where, FC_SIZE)[0], FC_LEFT, 116);
   g.font = "17px system-ui, sans-serif"; g.fillStyle = "#444";
-  g.fillText(`${survey.label} via CDS hips2fits · ${fov.toFixed(1)}′ × ${fov.toFixed(1)}′ · north up, east left · red ticks: target · orange: ${inst.name} field`, FC_LEFT, FC_TOP + FC_SIZE + 32);
-  g.fillText(`Made ${new Date().toISOString().slice(0, 16).replace("T", " ")} UT · ${location.host || "DOT GRB Alerts"}`, FC_LEFT, FC_TOP + FC_SIZE + 56);
+  canvasLines(g, `${survey.label} via CDS hips2fits · ${fov.toFixed(1)}′ × ${fov.toFixed(1)}′ · north up, east left · red ticks: target · orange: ${inst.name} field`
+    + ` · made ${new Date().toISOString().slice(0, 16).replace("T", " ")} UT · ${location.host || "DOT GRB Alerts"}`, FC_SIZE)
+    .forEach((line, i) => g.fillText(line, FC_LEFT, FC_TOP + FC_SIZE + 32 + i * 24));
 
   status.hidden = true;
   download.disabled = false;

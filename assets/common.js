@@ -566,6 +566,24 @@ async function copyText(text, button) {
   } catch { /* clipboard unavailable (non-HTTPS preview) */ }
 }
 
+/* Text for a canvas image, split into lines that fit `width` in the current font:
+   between the " · " parts where possible, inside a part only when it is too long by itself. */
+function canvasLines(ctx, text, width) {
+  const fits = (line) => ctx.measureText(line).width <= width, lines = [];
+  let line = "";
+  for (const part of text.split(" · ")) {
+    if (line && fits(`${line} · ${part}`)) { line += ` · ${part}`; continue; }
+    if (line) lines.push(line);
+    line = "";
+    for (const word of part.split(" ")) {
+      if (!line || fits(`${line} ${word}`)) line += (line ? " " : "") + word;
+      else { lines.push(line); line = word; }
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 /* ---------------- DOT instruments ---------------- */
 // Fields of view as used by the DOT Transient Monitor (github.com/Yashandyash30/dot-transient-monitor).
 const DOT_INSTRUMENTS = [
