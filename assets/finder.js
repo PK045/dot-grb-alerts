@@ -7,11 +7,11 @@
 /* ---------------- instruments ---------------- */
 // Square fields, side in arcmin.
 const FIELDS = [
-  { key: "dfot", name: "DFOT 2K×2K Imager", short: "DFOT", tel: "1.3 m DFOT", size: 18, color: "#fb923c", dark: "#c2410c", on: true },
-  { key: "adfosc", name: "ADFOSC imaging (4K×4K CCD)", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", on: true, dot: "ADFOSC" },
-  { key: "imager", name: "SPIM (4K×4K side-port imager)", short: "SPIM", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", on: true, dot: "SPIM" },
-  { key: "tircam2", name: "TIRCAM2 (512×512 NIR imager)", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", on: true, dot: "TIRCAM2" },
-  { key: "tanspec", name: "TANSPEC imaging (1′ optical–NIR camera)", short: "TANSPEC", tel: "3.6 m DOT", size: 1.0, color: "#c084fc", dark: "#7e22ce", on: true, dot: "TANSPEC" },
+  { key: "dfot", name: "DFOT 2K×2K Imager", short: "DFOT", tel: "1.3 m DFOT", size: 18, color: "#fb923c", dark: "#c2410c" },
+  { key: "adfosc", name: "ADFOSC imaging (4K×4K CCD)", short: "ADFOSC", tel: "3.6 m DOT", size: 13.6, color: "#2dd4bf", dark: "#0f766e", dot: "ADFOSC" },
+  { key: "imager", name: "SPIM (4K×4K side-port imager)", short: "SPIM", tel: "3.6 m DOT", size: 6.5, color: "#ffd166", dark: "#a16207", dot: "SPIM" },
+  { key: "tircam2", name: "TIRCAM2 (512×512 NIR imager)", short: "TIRCAM2", tel: "3.6 m DOT", size: 1.44, color: "#f87171", dark: "#b91c1c", dot: "TIRCAM2" },
+  { key: "tanspec", name: "TANSPEC imaging (1′ optical–NIR camera)", short: "TANSPEC", tel: "3.6 m DOT", size: 1.0, color: "#c084fc", dark: "#7e22ce", dot: "TANSPEC" },
 ];
 const LIGHT = { error: "#93c5fd", old: "#94a3b8", cp: "#ff6fae", target: "#ffffff", halo: "rgba(0,0,0,.65)", label: "#ffffff" };
 const DARK = { error: "#1d4ed8", old: "#64748b", cp: "#be185d", target: "#111111", halo: "rgba(255,255,255,.85)", label: "#111111" };
@@ -143,7 +143,7 @@ const DEFAULT_CATS = []; // nothing ticked until the user picks a catalogue
 /* ---------------- state ---------------- */
 const S = {
   aladin: null, index: [], minAlt: 20, dfotAlt: 30, target: null, coverage: null,
-  dx: 0, dy: 0, pa: 0, on: new Set(FIELDS.filter((f) => f.on).map((f) => f.key)),
+  dx: 0, dy: 0, pa: 0, on: new Set(),
   survey: "", look: "colour", blend: "", mix: 50, depth: 43, grid: false, mosaic: false, moving: false,
   cats: new Set(DEFAULT_CATS), catLayers: new Map(), first: true, touched: false, hosts: {}, lsMag: 23,
   layers: {},
@@ -448,6 +448,7 @@ function renderZoom() {
   const options = FIELDS.filter((f) => S.on.has(f.key)).sort((a, b) => fieldSize(a) - fieldSize(b))
     .map((f) => ({ key: f.key, label: f.short, fov: fieldSize(f) * 1.3 / 60 }));
   if (t && t.radius >= 3) options.push({ key: "error", label: "Error circle", fov: Math.min(180, t.radius * 2 * 1.35 / 3600) });
+  seg.hidden = !options.length;
   seg.innerHTML = options.map((o) => `<button type="button" data-fov="${o.fov}" title="Zoom to the ${esc(o.label)}${o.key === "error" ? "" : " field"}">${esc(o.label)}</button>`).join("");
 }
 
@@ -898,7 +899,8 @@ function t_inCircle(r) { return S.target.radius && r.sep <= S.target.radius; }
 /* Field notes: bright stars that may saturate, and the nearest galaxy with a redshift. */
 function renderAlerts(all) {
   const notes = [], t = S.target, p = pointing();
-  const dotFields = FIELDS.filter((f) => f.dot && S.on.has(f.key));
+  // With no DOT field ticked, look over the widest one, so that the warning does not depend on the drawing.
+  const dot = FIELDS.filter((f) => f.dot), ticked = dot.filter((f) => S.on.has(f.key)), dotFields = ticked.length ? ticked : dot;
   const widest = dotFields.length ? Math.max(...dotFields.map(fieldSize)) : 0;
   if (widest) {
     const bright = all.filter((r) => r.info.mag !== null && r.info.mag < 11 && ["gaia", "ps2", "tmass", "smss", "ls", "ls10", "ls11"].includes(r.key)
@@ -1145,7 +1147,6 @@ function rememberState() {
   stateTimer = setTimeout(() => {
     if (!S.target) return;
     const t = S.target, fov = S.aladin && S.userView ? S.aladin.getFov()[0] : null;
-    const defaults = FIELDS.filter((f) => f.on).map((f) => f.key).join(",");
     const fields = FIELDS.filter((f) => S.on.has(f.key)).map((f) => f.key).join(",");
     setUrlParams({
       id: t.kind === "trigger" ? t.id : "",
@@ -1153,7 +1154,7 @@ function rememberState() {
       name: t.kind === "custom" && !/^\d\d:\d\d/.test(t.name) ? t.name : "",
       survey: S.survey && S.survey !== S.defaultSurvey ? S.survey : "", look: S.look === "negative" ? "neg" : "",
       blend: S.blend, mix: S.blend && S.mix !== 50 ? S.mix : "",
-      fields: fields === defaults ? "" : fields || "none", pa: S.pa || "", dx: S.dx || "", dy: S.dy || "",
+      fields: fields || (S.mosaic ? "none" : ""), pa: S.pa || "", dx: S.dx || "", dy: S.dy || "",
       mosaic: S.mosaic ? "1" : "",
       cat: [...S.cats].sort().join(",") === [...DEFAULT_CATS].sort().join(",") ? "" : [...S.cats].join(",") || "none",
       lsmag: S.lsMag === 23 ? "" : String(S.lsMag),
@@ -1178,6 +1179,7 @@ function readState() {
   const mix = Number(q.get("mix"));
   if (mix >= 0 && mix <= 100 && q.has("mix")) S.mix = mix;
   S.mosaic = q.get("mosaic") === "1";
+  if (S.mosaic && !fields) S.on = new Set(FIELDS.map((f) => f.key));   // links from when every field was on by default
   const fov = Number(q.get("fov"));
   S.urlFov = fov > 0 && fov <= 10800 ? fov / 60 : null;
   return { id: q.get("id"), ra: q.get("ra"), dec: q.get("dec"), name: q.get("name"), q: q.get("q") };
@@ -1290,7 +1292,10 @@ function wire() {
     if (S.aladin) S.aladin.gotoRaDec(S.target.ra, S.target.dec);
   });
   document.getElementById("fd-mosaic").addEventListener("change", (event) => {
-    S.mosaic = event.target.checked; drawFields(); rememberState();
+    S.mosaic = event.target.checked;
+    const plan = mosaicPlan();
+    if (S.mosaic && plan) S.on.add(plan.field.key);   // a mosaic of a hidden field would draw nothing
+    renderFieldList(); renderZoom(); drawFields(); rememberState();
     if (S.mosaic) holdFov(defaultFov());
   });
   document.getElementById("fd-survey").addEventListener("change", (event) => { S.survey = event.target.value; applySurvey(); renderLinks(); rememberState(); });
